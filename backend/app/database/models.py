@@ -1,0 +1,53 @@
+from datetime import datetime, timezone
+
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, Integer, String, Text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Incident(Base):
+    __tablename__ = "incidents"
+    __table_args__ = (
+        CheckConstraint("severity BETWEEN 1 AND 5", name="ck_incident_severity"),
+        CheckConstraint("urgency BETWEEN 1 AND 5", name="ck_incident_urgency"),
+        CheckConstraint("vulnerability BETWEEN 1 AND 5", name="ck_incident_vulnerability"),
+        CheckConstraint("latitude BETWEEN -90 AND 90", name="ck_incident_latitude"),
+        CheckConstraint("longitude BETWEEN -180 AND 180", name="ck_incident_longitude"),
+        CheckConstraint("people_affected > 0", name="ck_incident_people_affected"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    disaster_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    severity: Mapped[int] = mapped_column(Integer, nullable=False)
+    urgency: Mapped[int] = mapped_column(Integer, nullable=False)
+    vulnerability: Mapped[int] = mapped_column(Integer, nullable=False)
+    latitude: Mapped[float] = mapped_column(Float, nullable=False)
+    longitude: Mapped[float] = mapped_column(Float, nullable=False)
+    people_affected: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class Resource(Base):
+    __tablename__ = "resources"
+    __table_args__ = (
+        CheckConstraint("latitude BETWEEN -90 AND 90", name="ck_resource_latitude"),
+        CheckConstraint("longitude BETWEEN -180 AND 180", name="ck_resource_longitude"),
+        CheckConstraint("capacity > 0", name="ck_resource_capacity"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    latitude: Mapped[float] = mapped_column(Float, nullable=False)
+    longitude: Mapped[float] = mapped_column(Float, nullable=False)
+    capacity: Mapped[int] = mapped_column(Integer, nullable=False)
+    availability: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    capability: Mapped[str] = mapped_column(String(255), nullable=False)
