@@ -127,7 +127,7 @@ The data feeds are informational and can be delayed, incomplete, revised, or unv
 
 #### Live connectivity snapshot
 
-The latest non-persisting live adapter probe during this audit (2026-11-28) succeeded for USGS (44 fetched and normalized) and NASA EONET (38 received, 24 normalized, 14 skipped). GDACS returned HTTP 200 with HTML rather than XML and was rejected; NASA FIRMS failed with `ConnectError`. These are point-in-time network/provider results, not an availability guarantee. The adapters report failures independently; check `/ingestion/status` for current runtime health. GDACS HTML is never treated as feed data, and this README does not claim GDACS or FIRMS is currently operational.
+The latest non-persisting live adapter probe during this audit (2026-11-28) succeeded for USGS (44 fetched and normalized) and NASA EONET (38 received, 24 normalized, 14 skipped). GDACS returned HTTP 200 with `text/html`, no redirects, and a short “Request Rejected” page rather than XML; this indicates rejection at the provider or an intervening network policy, not an XML parsing problem. NASA FIRMS was configured with the expected product and URL shape; DNS resolved, but the HTTPS connection was reset (Windows error 64) before a response. The key value was not logged. These are point-in-time network/provider results, not an availability guarantee or a successful FIRMS fetch. The adapters report failures independently; check `/ingestion/status` for current runtime health. GDACS HTML is never treated as feed data, and this README does not claim GDACS or FIRMS is currently operational.
 
 ## Seed fictional demonstration data
 

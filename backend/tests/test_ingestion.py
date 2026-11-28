@@ -244,6 +244,72 @@ def test_gdacs_adapter_reports_invalid_or_error_responses_without_body(
     assert "private upstream detail" not in str(error.value)
 
 
+def test_gdacs_html_error_reports_redirects_and_sanitized_preview():
+    async def run():
+        def respond(request):
+            if request.url.host == "www.gdacs.org":
+                return httpx.Response(
+                    302,
+                    headers={
+                        "Location": (
+                            "https://feed.example.test/rss.xml"
+                            "?token=redirect-secret"
+                        )
+                    },
+                    request=request,
+                )
+            return httpx.Response(
+                200,
+                text=(
+                    "<html><body>Request Rejected "
+                    "api_key=preview-secret "
+                    "<script>hidden-preview-secret</script></body></html>"
+                ),
+                headers={"Content-Type": "text/html; charset=utf-8"},
+                request=request,
+            )
+
+        transport = httpx.MockTransport(respond)
+        async with httpx.AsyncClient(
+            transport=transport, follow_redirects=True
+        ) as client:
+            return await GdacsAdapter().fetch(client, settings())
+
+    with pytest.raises(SourceFeedError) as error:
+        asyncio.run(run())
+    message = str(error.value)
+    assert "content-type text/html" in message
+    assert "HTTP 302 www.gdacs.org -> feed.example.test" in message
+    assert "Request Rejected" in message
+    assert "preview-secret" not in message
+    assert "redirect-secret" not in message
+    assert "hidden-preview-secret" not in message
+
+
+def test_gdacs_unfollowed_redirect_reports_target_host_without_query():
+    async def run():
+        transport = httpx.MockTransport(
+            lambda request: httpx.Response(
+                302,
+                headers={
+                    "Location": (
+                        "https://feed.example.test/rss.xml"
+                        "?token=redirect-secret"
+                    )
+                },
+                request=request,
+            )
+        )
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await GdacsAdapter().fetch(client, settings())
+
+    with pytest.raises(SourceFeedError) as error:
+        asyncio.run(run())
+    message = str(error.value)
+    assert "HTTP 302 www.gdacs.org -> feed.example.test" in message
+    assert "redirect-secret" not in message
+
+
 def test_gdacs_adapter_reports_request_timeout():
     async def run():
         def timeout(request):
@@ -446,11 +512,40 @@ def test_firms_requires_key_and_parses_unconfirmed_hotspot():
     batch, requests = asyncio.run(parse())
     assert batch.fetched_count == 1
     assert requests[0].method == "GET"
-    assert requests[0].url.path.endswith("/VIIRS_SNPP_NRT/world/1")
+    assert requests[0].url.host == "firms.modaps.eosdis.nasa.gov"
+    assert requests[0].url.path == (
+        "/api/area/csv/test-key/VIIRS_SNPP_NRT/world/1"
+    )
+    assert requests[0].extensions["timeout"]["read"] == 2
     hotspot = batch.events[0]
     assert hotspot.disaster_type == "wildfire"
     assert hotspot.metadata["unconfirmed_hotspot"] is True
     assert "not proof of a wildfire" in hotspot.description
+
+
+def test_firms_map_key_is_encoded_as_a_single_url_path_segment():
+    async def parse():
+        requests = []
+
+        def respond(request):
+            requests.append(request)
+            return httpx.Response(
+                200,
+                text="latitude,longitude,acq_date,acq_time\n",
+                request=request,
+            )
+
+        transport = httpx.MockTransport(respond)
+        async with httpx.AsyncClient(transport=transport) as client:
+            await FirmsAdapter().fetch(
+                client, settings(firms_map_key="test/key")
+            )
+        return requests
+
+    requests = asyncio.run(parse())
+    assert requests[0].url.raw_path == (
+        b"/api/area/csv/test%2Fkey/VIIRS_SNPP_NRT/world/1"
+    )
 
 
 def test_firms_header_only_csv_is_a_valid_zero_row_response():

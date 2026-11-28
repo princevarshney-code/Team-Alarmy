@@ -1,7 +1,10 @@
 import csv
+import html
 import io
 import json
 import math
+import re
+from urllib.parse import quote, urljoin, urlsplit
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -239,6 +242,57 @@ def _parse_float(value: Any) -> float | None:
     return result if math.isfinite(result) else None
 
 
+def _gdacs_response_details(response: httpx.Response) -> str:
+    content_type = response.headers.get("content-type", "").split(";", 1)[0].strip()
+    content_type = content_type or "unknown"
+    redirect_hops = []
+    for item in response.history:
+        location = item.headers.get("location")
+        try:
+            target_host = (
+                urlsplit(urljoin(str(item.url), location)).hostname
+                if location
+                else None
+            )
+        except ValueError:
+            target_host = None
+        redirect_hops.append(
+            f"HTTP {item.status_code} {item.url.host}"
+            + (f" -> {target_host}" if target_host else "")
+        )
+    if not redirect_hops and response.is_redirect:
+        location = response.headers.get("location")
+        try:
+            target_host = (
+                urlsplit(urljoin(str(response.url), location)).hostname
+                if location
+                else None
+            )
+        except ValueError:
+            target_host = None
+        redirect_hops.append(
+            f"HTTP {response.status_code} {response.url.host}"
+            + (f" -> {target_host}" if target_host else "")
+        )
+    redirects = " -> ".join(redirect_hops) or "none"
+    return f"content-type {content_type}; redirects {redirects}"
+
+
+def _sanitized_html_preview(content: bytes) -> str:
+    preview = content[:1024].decode("utf-8", errors="replace")
+    preview = re.sub(r"<[^>]*>", " ", preview)
+    preview = html.unescape(preview)
+    preview = re.sub(r"https?://\S+", "[url]", preview)
+    preview = re.sub(
+        r"(?i)\b(api[_ -]?key|token|secret|password|authorization)\b[\s:=]+\S+",
+        "[redacted]",
+        preview,
+    )
+    preview = re.sub(r"\b[A-Za-z0-9._~+/-]{20,}\b", "[redacted]", preview)
+    preview = re.sub(r"[\x00-\x1f\x7f]+", " ", preview)
+    return " ".join(preview.split())[:120]
+
+
 class GdacsAdapter:
     name = "gdacs"
     disaster_types = {
@@ -272,22 +326,28 @@ class GdacsAdapter:
                 "GDACS request failed; check network access and endpoint availability."
             ) from error
 
+        content_type = response.headers.get("content-type", "").split(";", 1)[0]
+        body_start = response.content[:512].lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+        is_html = content_type.strip().lower() == "text/html" or (
+            b"<html" in body_start or b"<!doctype html" in body_start
+        )
+        response_details = _gdacs_response_details(response)
         if response.status_code == 429:
-            raise SourceFeedError("GDACS rate limited the request (HTTP 429).")
+            raise SourceFeedError(
+                f"GDACS rate limited the request (HTTP 429; {response_details})."
+            )
         if not response.is_success:
             raise SourceFeedError(
-                f"GDACS feed is unavailable (HTTP {response.status_code}); "
+                f"GDACS feed is unavailable (HTTP {response.status_code}; "
+                f"{response_details}); "
                 "check endpoint availability and network access."
             )
 
-        content_type = response.headers.get("content-type", "").split(";", 1)[0]
-        body_start = response.content[:512].lstrip(b"\xef\xbb\xbf \t\r\n").lower()
-        if content_type.strip().lower() == "text/html" or (
-            b"<html" in body_start or b"<!doctype html" in body_start
-        ):
+        if is_html:
             raise SourceFeedError(
                 f"GDACS feed is unavailable: received HTML instead of XML "
-                f"(HTTP {response.status_code}); "
+                f"(HTTP {response.status_code}); {response_details}; "
+                f"preview: {_sanitized_html_preview(response.content)}; "
                 "check GDACS access and network policy."
             )
         try:
@@ -630,11 +690,14 @@ class FirmsAdapter:
             raise SourceFeedError(
                 "NASA FIRMS is disabled because NASA_FIRMS_MAP_KEY is not configured."
             )
+        map_key = quote(settings.firms_map_key, safe="")
         url = (
-            f"{FIRMS_API_URL}/csv/{settings.firms_map_key}/"
+            f"{FIRMS_API_URL}/csv/{map_key}/"
             f"{settings.firms_product}/world/1"
         )
-        response = await client.get(url)
+        response = await client.get(
+            url, timeout=httpx.Timeout(settings.timeout_seconds)
+        )
         response.raise_for_status()
         try:
             text = response.content.decode("utf-8-sig")
