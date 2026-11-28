@@ -1,40 +1,113 @@
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
-from app.database.models import Incident
+from app.database.models import Incident, IngestedEvent
+from app.ingestion.types import classify_field_confidence, field_confidence_warnings
 from app.schemas.incident import IncidentCreate, IncidentResponse, IncidentUpdate
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
 
+def _source_metadata_by_incident(
+    db: Session, incident_ids: list[int]
+) -> dict[int, dict]:
+    if not incident_ids:
+        return {}
+    rows = db.scalars(
+        select(IngestedEvent)
+        .where(IngestedEvent.incident_id.in_(incident_ids))
+        .order_by(
+            IngestedEvent.incident_id,
+            IngestedEvent.ingested_at,
+            IngestedEvent.id,
+        )
+    ).all()
+    metadata_by_incident = {}
+    for row in rows:
+        if row.incident_id in metadata_by_incident:
+            continue
+        try:
+            metadata = json.loads(row.metadata_json)
+        except (json.JSONDecodeError, TypeError) as error:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Stored ingestion metadata is invalid.",
+            ) from error
+        if not isinstance(metadata, dict):
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Stored ingestion metadata is invalid.",
+            )
+        metadata_by_incident[row.incident_id] = metadata
+    return metadata_by_incident
+
+
+def _incident_response(
+    incident: Incident, metadata: dict | None = None
+) -> IncidentResponse:
+    response_data = IncidentResponse.model_validate(incident).model_dump()
+    values = {
+        "severity": incident.severity,
+        "urgency": incident.urgency,
+        "vulnerability": incident.vulnerability,
+        "people_affected": incident.people_affected,
+        "immediate_danger": None,
+        "latitude": incident.latitude,
+        "longitude": incident.longitude,
+    }
+    confidence = classify_field_confidence(values, metadata)
+    for field, confidence_status in confidence.items():
+        if confidence_status == "unknown" and field in response_data:
+            response_data[field] = None
+    response_data["field_confidence"] = confidence
+    response_data["confidence_warnings"] = field_confidence_warnings(
+        confidence, metadata
+    )
+    return IncidentResponse.model_validate(response_data)
+
+
 @router.post("", response_model=IncidentResponse, status_code=status.HTTP_201_CREATED)
-def create_incident(payload: IncidentCreate, db: Session = Depends(get_db)) -> Incident:
+def create_incident(
+    payload: IncidentCreate, db: Session = Depends(get_db)
+) -> IncidentResponse:
     incident = Incident(**payload.model_dump())
     db.add(incident)
     db.commit()
     db.refresh(incident)
-    return incident
+    return _incident_response(incident)
 
 
 @router.get("", response_model=list[IncidentResponse])
-def list_incidents(db: Session = Depends(get_db)) -> list[Incident]:
-    return list(db.scalars(select(Incident).order_by(Incident.id)).all())
+def list_incidents(db: Session = Depends(get_db)) -> list[IncidentResponse]:
+    incidents = list(db.scalars(select(Incident).order_by(Incident.id)).all())
+    metadata_by_incident = _source_metadata_by_incident(
+        db, [incident.id for incident in incidents]
+    )
+    return [
+        _incident_response(incident, metadata_by_incident.get(incident.id))
+        for incident in incidents
+    ]
 
 
 @router.get("/{incident_id}", response_model=IncidentResponse)
-def get_incident(incident_id: int, db: Session = Depends(get_db)) -> Incident:
+def get_incident(
+    incident_id: int, db: Session = Depends(get_db)
+) -> IncidentResponse:
     incident = db.get(Incident, incident_id)
     if incident is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Incident not found")
-    return incident
+    metadata_by_incident = _source_metadata_by_incident(db, [incident.id])
+    return _incident_response(incident, metadata_by_incident.get(incident.id))
 
 
 @router.patch("/{incident_id}", response_model=IncidentResponse)
 def update_incident(
     incident_id: int, payload: IncidentUpdate, db: Session = Depends(get_db)
-) -> Incident:
+) -> IncidentResponse:
     incident = db.get(Incident, incident_id)
     if incident is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Incident not found")
@@ -42,7 +115,8 @@ def update_incident(
         setattr(incident, field, value)
     db.commit()
     db.refresh(incident)
-    return incident
+    metadata_by_incident = _source_metadata_by_incident(db, [incident.id])
+    return _incident_response(incident, metadata_by_incident.get(incident.id))
 
 
 @router.delete("/{incident_id}", status_code=status.HTTP_204_NO_CONTENT)

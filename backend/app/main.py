@@ -1,22 +1,50 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import AsyncIterator
 
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import dashboard, incidents, resources
+from app.api import dashboard, incidents, ingestion, intelligence, resources
 from app.database.connection import create_database_engine, create_session_factory
 from app.database.models import Base
+from app.ingestion.config import IngestionSettings
+from app.ingestion.service import IngestionService
+
+PROJECT_ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 
 
-def create_app(database_url: str | None = None) -> FastAPI:
+def create_app(
+    database_url: str | None = None, *, enable_ingestion: bool | None = None
+) -> FastAPI:
+    load_dotenv(dotenv_path=PROJECT_ENV_FILE)
     engine = create_database_engine(database_url)
+    session_factory = create_session_factory(engine)
+    ingestion_settings = IngestionSettings.from_environment()
+    if enable_ingestion is not None:
+        ingestion_settings = IngestionSettings(
+            enabled=enable_ingestion,
+            timeout_seconds=ingestion_settings.timeout_seconds,
+            firms_map_key=ingestion_settings.firms_map_key,
+            firms_product=ingestion_settings.firms_product,
+            intervals=ingestion_settings.intervals,
+            resource_radius_km=ingestion_settings.resource_radius_km,
+            eonet_recency_days=ingestion_settings.eonet_recency_days,
+        )
+    ingestion_service = IngestionService(session_factory, ingestion_settings)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         Base.metadata.create_all(bind=engine)
-        yield
-        engine.dispose()
+        await ingestion_service.start()
+        try:
+            yield
+        finally:
+            try:
+                await ingestion_service.stop()
+            finally:
+                engine.dispose()
 
     application = FastAPI(
         title="Disaster Relief Engine",
@@ -30,7 +58,8 @@ def create_app(database_url: str | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     application.state.engine = engine
-    application.state.session_factory = create_session_factory(engine)
+    application.state.session_factory = session_factory
+    application.state.ingestion_service = ingestion_service
     application.add_middleware(
         CORSMiddleware,
         allow_origins=[
@@ -46,6 +75,8 @@ def create_app(database_url: str | None = None) -> FastAPI:
     application.include_router(incidents.router)
     application.include_router(resources.router)
     application.include_router(dashboard.router)
+    application.include_router(intelligence.router)
+    application.include_router(ingestion.router)
 
     @application.get("/health", tags=["health"])
     def health() -> dict[str, str]:
@@ -55,3 +86,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
 
 
 app = create_app()
+
+@app.get("/")
+def home():
+    return {"message": "Disaster Management Backend is running"}

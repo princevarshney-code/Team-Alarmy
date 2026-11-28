@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+FieldConfidenceStatus = Literal["reported", "estimated", "unknown"]
 
 def require_nonempty(value: str) -> str:
     cleaned = value.strip()
@@ -49,11 +50,13 @@ class IncidentResponse(BaseModel):
     title: str
     description: str
     disaster_type: str
-    severity: int
-    urgency: int
-    vulnerability: int
+    severity: int | None
+    urgency: int | None
+    vulnerability: int | None
     latitude: float
     longitude: float
-    people_affected: int
+    people_affected: int | None
     status: str
     created_at: datetime
+    field_confidence: dict[str, FieldConfidenceStatus] = Field(default_factory=dict)
+    confidence_warnings: list[str] = Field(default_factory=list)

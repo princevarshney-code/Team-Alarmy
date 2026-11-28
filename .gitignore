@@ -1,0 +1,16 @@
+# Secrets
+backend/.env
+
+# Python virtual environments
+backend/venv/
+backend/.venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local database
+backend/*.db
+
+# Test cache
+.pytest_cache/

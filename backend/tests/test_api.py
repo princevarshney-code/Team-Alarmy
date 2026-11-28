@@ -1,12 +1,13 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app.database.models import IngestedEvent
 from app.main import create_app
 
 
 @pytest.fixture
 def client():
-    application = create_app("sqlite://")
+    application = create_app("sqlite://", enable_ingestion=False)
     with TestClient(application) as test_client:
         yield test_client
 
@@ -64,6 +65,26 @@ def test_update_incident(client):
     assert response.json()["status"] == "in_progress"
     assert response.json()["severity"] == 5
     assert response.json()["urgency"] == 4
+
+
+def test_deleting_incident_cascades_its_ingested_events(client):
+    incident_id = client.post("/api/incidents", json=incident_payload()).json()["id"]
+    with client.app.state.session_factory() as session:
+        session.add(
+            IngestedEvent(
+                source="usgs",
+                source_event_id="temporary-delete-cascade-check",
+                incident_id=incident_id,
+                analysis_signature="test-signature",
+            )
+        )
+        session.commit()
+
+    response = client.delete(f"/api/incidents/{incident_id}")
+
+    assert response.status_code == 204
+    with client.app.state.session_factory() as session:
+        assert session.get(IngestedEvent, 1) is None
 
 
 def test_rejects_invalid_severity_and_coordinates(client):

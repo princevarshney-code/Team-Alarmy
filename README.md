@@ -1,14 +1,25 @@
 # Disaster Relief Engine
 
-A simulated decision-support backend for recording fictional disaster incidents, viewing rescue-resource availability, and summarizing operational data. It does not autonomously dispatch real emergency resources. LangGraph and AI-agent workflows are intentionally out of scope for Day 1.
+A decision-support prototype for recording incidents, viewing rescue-resource availability, and analyzing disaster reports. Its deterministic LangGraph workflow validates incidents, ranks priority, matches available resources, estimates straight-line distance, and returns dispatch recommendations. It can also ingest public external event feeds; imported observations are not verified emergency incidents, and the system does not dispatch real emergency resources.
 
 ## Technology stack
 
 - Python 3.10+
 - FastAPI and Pydantic
 - SQLAlchemy with SQLite
+- LangGraph (deterministic workflow; no LLM or API key required)
 - Uvicorn
 - Pytest and FastAPI TestClient
+
+## Backend responsibilities
+
+- **Ingestion adapters** fetch and normalize USGS, GDACS, NASA FIRMS, and NASA EONET records independently.
+- **Incident Validation Agent** checks incident fields, supported types, coordinate ranges, and data-confidence warnings.
+- **Triage Agent** computes priority from available data; unknown inputs do not become positive facts, and estimates are identified.
+- **Resource Agent** matches compatible, available resources using incident coordinates and the configured service radius.
+- **Routing Agent** estimates straight-line distance; it does not calculate road routes.
+- **Dispatch Coordinator** returns recommendations only and never assigns or dispatches resources.
+- **LangGraph workflow** orders validation, triage, matching, routing, and the recommendation step.
 
 ## Folder structure
 
@@ -21,18 +32,33 @@ backend/
       __init__.py
       dashboard.py
       incidents.py
+      ingestion.py
+      intelligence.py
       resources.py
+    agents.py
     database/
       __init__.py
       connection.py
       models.py
+    ingestion/
+      config.py
+      service.py
+      sources.py
+      types.py
     schemas/
       __init__.py
       incident.py
+      intelligence.py
+      ingestion.py
       resource.py
+    workflows/
+      intelligence.py
   tests/
     __init__.py
     test_api.py
+    test_intelligence.py
+    test_ingestion.py
+    test_seed.py
   .env.example
   requirements.txt
   seed.py
@@ -44,8 +70,8 @@ README.md
 From the project root, create and activate a virtual environment:
 
 ```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
+py -m venv venv
+.\venv\Scripts\Activate.ps1
 ```
 
 Install backend dependencies:
@@ -55,42 +81,79 @@ cd backend
 python -m pip install -r requirements.txt
 ```
 
-The app defaults to `sqlite:///./disaster_relief.db`, relative to the backend working directory. To use a different database, set `DATABASE_URL` before starting the process. `.env.example` documents the default; the application does not load `.env` files automatically.
+The app defaults to `sqlite:///./disaster_relief.db`, relative to the process working directory (the `backend` directory when following the run command below). To use a different database, set `DATABASE_URL` before starting the process. The application loads `backend/.env` relative to the project directory; `.env.example` documents the available settings. Existing process environment variables take precedence.
 
 ## Run the server
 
 From the `backend` directory:
 
 ```powershell
-uvicorn app.main:app --reload
+python -m uvicorn app.main:app --reload
 ```
 
 The API is served at `http://127.0.0.1:8000`. Swagger UI is at `/docs` and ReDoc at `/redoc`. Database tables are created when the application starts.
 
+For local cross-origin frontends, CORS allows `localhost` and `127.0.0.1` on ports 3000 and 5173. Add the deployed frontend's exact origin to the explicit allowlist in `app/main.py` before deployment; wildcard origins are not enabled.
+
+### External disaster-data ingestion
+
+The ingestion scheduler starts with the API by default. It runs one background poller per configured source, uses bounded HTTP timeouts, continues if one provider fails, and stops cleanly with the FastAPI lifespan. New metadata is stored in additive `ingested_events` and `ingestion_source_states` tables; existing incidents and resources are not dropped or recreated.
+
+Sources and default polling:
+
+| Source | Feed | Default interval | Notes |
+|---|---|---:|---|
+| USGS | Worldwide magnitude 2.5+ earthquake GeoJSON, past day | 5 minutes | Earthquake magnitude provides an estimated severity; population is unknown unless separately reported. |
+| GDACS | Global disaster RSS | 10 minutes | Preserves alert level, event/episode IDs, report URL, and source metadata. |
+| NASA FIRMS | Worldwide VIIRS near-real-time hotspot CSV, past day | 15 minutes | Requires a free `NASA_FIRMS_MAP_KEY`. A hotspot is an unconfirmed detection, not a verified fire or emergency. |
+| NASA EONET | Open natural events, v3 JSON | 15 minutes | Requests open events within the configurable recency window (30 days by default); polygon locations are marked as estimated centroids. |
+
+The application loads `backend/.env` relative to the project directory before initializing settings. Existing process environment variables take precedence. Alternatively, set values in the process environment before launching Uvicorn. For example, in PowerShell:
+
+```powershell
+$env:DISASTER_INGESTION_ENABLED = "true"
+# Optional: request a free key from NASA FIRMS and keep it out of source control.
+$env:NASA_FIRMS_MAP_KEY = "<your-map-key>"
+python -m uvicorn app.main:app --reload
+```
+
+`NASA_FIRMS_PRODUCT` accepts `MODIS_NRT`, `VIIRS_NOAA20_NRT`, `VIIRS_NOAA21_NRT`, or `VIIRS_SNPP_NRT`. Per-source intervals can be changed with `DISASTER_INGESTION_USGS_INTERVAL_SECONDS`, `DISASTER_INGESTION_GDACS_INTERVAL_SECONDS`, `DISASTER_INGESTION_NASA_FIRMS_INTERVAL_SECONDS`, and `DISASTER_INGESTION_NASA_EONET_INTERVAL_SECONDS`. `NASA_EONET_RECENCY_DAYS` must be a positive integer and defaults to 30; the adapter requests open events in this window and still rejects closed, undated, or stale records. Historical database rows are preserved and identified as historical or unknown rather than being deleted or labeled active. Configure nearby resource matching with the positive `DISASTER_RESOURCE_RADIUS_KM` value (default 100 km). Disable the scheduler with `DISASTER_INGESTION_ENABLED=false`. When no FIRMS key is configured, that source is explicitly reported as unconfigured and disabled; the other sources continue.
+
+Unknown external values are recorded as unknown in source metadata and shown with per-field confidence in `/ingestion/incidents`; unknown population is returned as null rather than a factual count. Source name, event ID, source URL, and event timestamp are preserved. Validation warnings and triage reasoning distinguish source-reported and estimated values. A triage priority is unassessed when severity or urgency is unknown, and missing population or danger data does not contribute invented positive points. For transparency, USGS magnitude estimates severity as 2 below magnitude 4, 3 from 4 to below 5, 4 from 5 to below 6, and 5 at 6 or higher; GDACS alert levels map Green/Orange/Red to 2/4/5 (unknown levels use 3). EONET reports use an explicitly estimated moderate severity, and unconfirmed FIRMS hotspots use an explicitly estimated severity of 2. A header-only or empty FIRMS CSV is a valid zero-record response, not a confirmed disaster. A source's stable event ID prevents repeat inserts. Cross-source correlation is deliberately limited to earthquakes with matching magnitude, origin time within 10 minutes, and coordinates within 5 km; other nearby reports remain separate rather than being merged by location alone. Source updates refresh the corresponding imported incident and re-run analysis only when analysis inputs change. The workflow output remains a recommendation only.
+
+`GET /ingestion/incidents` supports `disaster_type`, exact `severity`, `source`, and rectangular geographic filters (`min_latitude`, `max_latitude`, `min_longitude`, `max_longitude`; provide all four together). Resource matching uses the incident coordinates and excludes unavailable or out-of-radius resources; recommendations never dispatch resources.
+
+The data feeds are informational and can be delayed, incomplete, revised, or unverified. Confirm conditions with responsible authorities before operational use. Attribute feed content to USGS, GDACS/European Commission Joint Research Centre, NASA FIRMS, or NASA EONET as applicable.
+
+#### Live connectivity snapshot
+
+The latest non-persisting live adapter probe during this audit (2026-11-28) succeeded for USGS (44 fetched and normalized) and NASA EONET (38 received, 24 normalized, 14 skipped). GDACS returned HTTP 200 with HTML rather than XML and was rejected; NASA FIRMS failed with `ConnectError`. These are point-in-time network/provider results, not an availability guarantee. The adapters report failures independently; check `/ingestion/status` for current runtime health. GDACS HTML is never treated as feed data, and this README does not claim GDACS or FIRMS is currently operational.
+
 ## Seed fictional demonstration data
 
-From `backend`:
+Optional, from `backend` only. Run only against an isolated, disposable demo database; do not use with production or existing user data:
 
 ```powershell
 python seed.py
 ```
 
-The script inserts ten fictional incidents and fifteen fictional resources. It skips records with the same demonstration titles/names, so rerunning it does not duplicate its own records. All records are synthetic examples.
+This inserts ten fictional incidents and fifteen fictional resources for a synthetic demo. It skips records with matching demo titles/names and refreshes coordinates only for its exact `Demo ... Unit NN` resource fixtures; other resources are left unchanged. Do not use these records as real incident data.
 
 ## Run tests
 
-From `backend`:
+From the repository root:
 
 ```powershell
-pytest
+python -m pytest backend\tests -q
 ```
 
-Tests create an isolated in-memory SQLite database per test client and do not clear or modify the development database.
+Tests use isolated in-memory SQLite databases and do not clear or modify the development database.
 
 ## API endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/` | API service information |
 | GET | `/health` | Health check |
 | POST | `/api/incidents` | Create an incident |
 | GET | `/api/incidents` | List incidents |
@@ -104,8 +167,67 @@ Tests create an isolated in-memory SQLite database per test client and do not cl
 | PATCH | `/api/resources/{resource_id}/availability` | Change resource availability |
 | DELETE | `/api/resources/{resource_id}` | Delete a resource |
 | GET | `/api/dashboard/summary` | Database-backed dashboard totals |
+| POST | `/intelligence/analyze` | Analyze an inline incident or an existing incident ID |
+| GET | `/ingestion/status` | Scheduler state and per-source fetch/error counters |
+| GET | `/ingestion/sources` | Source descriptions, configuration, docs, and polling intervals |
+| POST | `/ingestion/run` | Manually poll all enabled sources once |
+| GET | `/ingestion/incidents?offset=0&limit=50` | Paginated imported incidents with source attribution and saved analysis |
+| GET | `/docs`, `/redoc`, `/openapi.json` | Swagger UI, ReDoc, and OpenAPI schema |
+
+The ingestion API never exposes provider response bodies or credentials. Source errors are isolated and returned per source. Tests replace external adapters with deterministic fixtures and use in-memory SQLite; they do not call the feeds or modify the development database.
+
+The intelligence request accepts exactly one of `incident_id` or `incident`. Invalid
+incident data returns a structured validation result and stops before triage or resource
+matching. Valid results include P1–P4 triage, available compatible resources ordered by
+incident suitability (straight-line distance breaks ties), and a recommendation explicitly
+marked as neither assigned nor dispatched.
+Resource and incident records are read from the configured database.
+
+Resource matching uses the submitted incident coordinates without a city or country
+assumption. The prototype considers resources within 100 km straight-line distance to be
+nearby; suitable resources farther away are not returned as local recommendations, and
+the result explains when the nearest compatible available resource is outside that radius.
+The radius defaults to 100 km and is configurable with `DISASTER_RESOURCE_RADIUS_KM`;
+these are straight-line estimates, not road-travel routes.
+
+## Demonstration procedure
+
+1. Install dependencies with `python -m pip install -r requirements.txt` from `backend`.
+2. From `backend`, start the application with `python -m uvicorn app.main:app --reload`.
+3. Open `http://127.0.0.1:8000/docs`; review `/ingestion/status` and `/ingestion/sources` for current per-source state and configuration.
+4. Use `GET /api/incidents` to select an existing incident, then submit its ID to `POST /intelligence/analyze`.
+5. Review validation warnings, triage confidence, nearby-resource distance/radius results, routing estimate, and the dispatch recommendation. Confirm the response indicates no assignment or dispatch.
+6. Use `GET /ingestion/incidents` to inspect source attribution, event status, and reported/estimated/unknown field confidence. Do not use manual ingestion for a read-only demonstration: it can add newly fetched feed records to the configured database.
+
+Example inline analysis request:
+
+```json
+{
+  "incident": {
+    "title": "Demo flood alert",
+    "description": "Fictional rising water report",
+    "disaster_type": "flood",
+    "severity": 4,
+    "urgency": 4,
+    "vulnerability": 3,
+    "latitude": 12.5,
+    "longitude": 45.25,
+    "people_affected": 30
+  }
+}
+```
 
 Incident severity, urgency, and vulnerability must be 1–5; coordinates must be within valid latitude/longitude ranges; affected people and resource capacity must be positive. Empty required text is rejected. Incident status updates accept `pending`, `in_progress`, `resolved`, or `cancelled`. Dashboard critical incidents are defined as severity 5.
+
+### Triage scoring
+
+- **Severity** describes impact: 1 minor/localized, 2 moderate, 3 serious, 4 severe, 5 critical/life-threatening.
+- **Urgency** describes response time: 1 routine/can wait, 2 prompt, 3 urgent, 4 very urgent, 5 immediate action required.
+- **Vulnerability** describes additional support needs: 1 ordinary needs, 2 some additional support, 3 moderate support, 4 high support, 5 highest support needs (for example, due to age, disability, health, or isolation).
+- The score is `2 × severity + 2 × urgency + vulnerability + population points + trapped-person points + immediate-danger points`.
+- Population points are 0 for 1–4 affected, 2 for 5–24, 4 for 25–99, and 6 for 100 or more. Trapped-person points are 2 per person, capped at 6. Immediate danger contributes 4 only when true and its confidence is not unknown; unknown danger adds no points and is never inferred from urgency.
+- Scores map to P1 at 20+, P2 at 15–19, P3 at 10–14, and P4 below 10. P1 is highest. `recommended_severity` retains the incident's known severity value (and its reported/estimated confidence); priority is a separate assessment. If severity or urgency is unknown, priority is `UNASSESSED`.
+- Disaster type selects resource compatibility; it does not add a generic triage bonus in the absence of hazard-specific impact data.
 
 ## Example requests
 

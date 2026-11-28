@@ -1,6 +1,16 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -51,3 +61,52 @@ class Resource(Base):
     capacity: Mapped[int] = mapped_column(Integer, nullable=False)
     availability: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     capability: Mapped[str] = mapped_column(String(255), nullable=False)
+
+
+class IngestedEvent(Base):
+    __tablename__ = "ingested_events"
+    __table_args__ = (
+        UniqueConstraint("source", "source_event_id", name="uq_ingested_source_event"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    source: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    source_event_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    incident_id: Mapped[int] = mapped_column(
+        ForeignKey("incidents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    source_event_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    source_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    event_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    magnitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source_confidence: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    alert_level: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    metadata_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    analysis_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    analysis_signature: Mapped[str] = mapped_column(String(64), nullable=False)
+    analysis_status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    analysis_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    ingested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+    last_fetched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class IngestionSourceState(Base):
+    __tablename__ = "ingestion_source_states"
+
+    source: Mapped[str] = mapped_column(String(40), primary_key=True)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_successful_fetch_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    events_fetched: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    incidents_created: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    incidents_updated: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    duplicates_skipped: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    records_skipped: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[str | None] = mapped_column(String(255), nullable=True)

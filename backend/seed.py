@@ -1,4 +1,5 @@
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.database.connection import create_database_engine, create_session_factory
 from app.database.models import Base, Incident, Resource
@@ -18,22 +19,43 @@ INCIDENTS = [
 ]
 
 RESOURCES = [
-    ("Demo Rescue Unit 01", "rescue_team", 12.0, 24.0, 8, True, "Urban search and rescue"),
-    ("Demo Medical Unit 02", "medical_team", 13.1, 25.2, 5, True, "First aid and triage"),
-    ("Demo Water Unit 03", "water_tanker", 14.2, 26.4, 1200, True, "Potable water delivery"),
-    ("Demo Air Unit 04", "helicopter", 15.3, 27.6, 12, False, "Aerial reconnaissance"),
-    ("Demo Shelter Unit 05", "shelter", 16.4, 28.8, 150, True, "Temporary shelter"),
-    ("Demo Fire Unit 06", "fire_engine", 17.5, 30.0, 6, True, "Wildfire suppression"),
-    ("Demo Transport Unit 07", "bus", 18.6, 31.2, 40, False, "Passenger evacuation"),
-    ("Demo Supply Unit 08", "supply_truck", 19.7, 32.4, 80, True, "Food and supply delivery"),
-    ("Demo Comms Unit 09", "communications", 20.8, 33.6, 15, True, "Portable radio network"),
-    ("Demo Rescue Unit 10", "rescue_team", 21.9, 34.8, 10, False, "Water rescue"),
-    ("Demo Medical Unit 11", "medical_team", 23.0, 36.0, 7, True, "Mobile clinic"),
-    ("Demo Generator Unit 12", "generator", 24.1, 37.2, 20, True, "Emergency power"),
-    ("Demo Earthmoving Unit 13", "earthmover", 25.2, 38.4, 3, False, "Debris clearance"),
-    ("Demo Shelter Unit 14", "shelter", 26.3, 39.6, 100, True, "Cold-weather shelter"),
-    ("Demo Water Unit 15", "boat", 27.4, 40.8, 12, True, "Floodwater transport"),
+    ("Demo Rescue Unit 01", "rescue_team", 27.7960, 78.8337, 8, True, "Urban search and rescue"),
+    ("Demo Medical Unit 02", "medical_team", 27.8080, 78.6450, 5, True, "First aid and triage"),
+    ("Demo Water Unit 03", "water_tanker", 27.5580, 78.6640, 1200, True, "Potable water delivery"),
+    ("Demo Air Unit 04", "helicopter", 27.8970, 78.0880, 12, False, "Aerial reconnaissance"),
+    ("Demo Shelter Unit 05", "shelter", 27.1767, 78.0081, 150, True, "Temporary shelter"),
+    ("Demo Fire Unit 06", "fire_engine", 27.6056, 78.0538, 6, True, "Wildfire suppression"),
+    ("Demo Transport Unit 07", "bus", 27.1591, 78.3957, 40, False, "Passenger evacuation"),
+    ("Demo Supply Unit 08", "supply_truck", 27.4924, 77.6737, 80, True, "Food and supply delivery"),
+    ("Demo Comms Unit 09", "communications", 28.0337, 79.1205, 15, True, "Portable radio network"),
+    ("Demo Rescue Unit 10", "rescue_team", 27.8650, 78.7500, 10, False, "Water rescue"),
+    ("Demo Medical Unit 11", "medical_team", 27.2285, 79.0249, 7, True, "Mobile clinic"),
+    ("Demo Generator Unit 12", "generator", 27.3907, 79.5800, 20, True, "Emergency power"),
+    ("Demo Earthmoving Unit 13", "earthmover", 27.2000, 77.9800, 3, False, "Debris clearance"),
+    ("Demo Shelter Unit 14", "shelter", 27.8800, 78.1000, 100, True, "Cold-weather shelter"),
+    ("Demo Water Unit 15", "boat", 27.8120, 78.6400, 12, True, "Floodwater transport"),
 ]
+
+
+def seed_resources(session: Session) -> None:
+    for data in RESOURCES:
+        name, resource_type, latitude, longitude, capacity, availability, capability = data
+        resource = session.scalar(select(Resource).where(Resource.name == name))
+        if resource is None:
+            session.add(
+                Resource(
+                    name=name,
+                    resource_type=resource_type,
+                    latitude=latitude,
+                    longitude=longitude,
+                    capacity=capacity,
+                    availability=availability,
+                    capability=capability,
+                )
+            )
+        else:
+            resource.latitude = latitude
+            resource.longitude = longitude
 
 
 def seed() -> None:
@@ -69,22 +91,7 @@ def seed() -> None:
                         people_affected=people_affected,
                     )
                 )
-        for data in RESOURCES:
-            name = data[0]
-            exists = session.scalar(select(Resource.id).where(Resource.name == name))
-            if exists is None:
-                name, resource_type, latitude, longitude, capacity, availability, capability = data
-                session.add(
-                    Resource(
-                        name=name,
-                        resource_type=resource_type,
-                        latitude=latitude,
-                        longitude=longitude,
-                        capacity=capacity,
-                        availability=availability,
-                        capability=capability,
-                    )
-                )
+        seed_resources(session)
         session.commit()
     engine.dispose()
     print("Seed complete: demo records inserted where missing.")

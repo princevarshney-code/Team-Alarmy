@@ -1,0 +1,1 @@
+"""External disaster-information ingestion."""
