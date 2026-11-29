@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main
+from app.data_classification import DataClassification
 from app.ingestion.config import IngestionSettings
 from app.ingestion.sources import EonetAdapter, FirmsAdapter, GdacsAdapter, UsgsAdapter
 from app.ingestion.types import NormalizedEvent, SourceBatch, SourceFeedError
@@ -40,6 +41,7 @@ def event(
     event_time=datetime(2026, 1, 2, 3, 4, tzinfo=timezone.utc),
     magnitude=5.1,
     title="Magnitude 5.1 earthquake",
+    data_classification=DataClassification.UNKNOWN,
 ):
     return NormalizedEvent(
         source=source,
@@ -59,6 +61,7 @@ def event(
         immediate_danger=False,
         source_confidence=None,
         alert_level=None,
+        data_classification=data_classification,
         metadata={
             "unknown_fields": ["people_affected"],
             "estimated_fields": ["severity", "urgency", "vulnerability"],
@@ -115,6 +118,9 @@ def test_usgs_adapter_parses_geojson_and_skips_malformed_feature():
     assert batch.events[0].latitude == 37.5
     assert batch.events[0].longitude == -122.5
     assert batch.events[0].severity == 4
+    assert (
+        batch.events[0].data_classification == DataClassification.REAL_API
+    )
     assert batch.events[0].metadata["people_affected_note"].startswith("1 is")
 
 
@@ -373,6 +379,7 @@ def test_eonet_uses_point_or_marked_polygon_centroid_and_skips_unknown_category(
     )
 
     assert point is not None and point.latitude == 37.5 and point.longitude == -122.5
+    assert point.data_classification == DataClassification.REAL_API
     assert polygon is not None and polygon.disaster_type == "flood"
     assert polygon.metadata["coordinates_are_estimated"] is True
     assert point.metadata["eonet_event_status"] == "open"
@@ -652,7 +659,9 @@ def test_cross_source_correlation_does_not_merge_nearby_unrelated_earthquakes(
 def test_ingestion_api_is_idempotent_correlates_precise_cross_source_quakes_and_isolates_errors():
     application = create_app("sqlite://", enable_ingestion=False)
     service = application.state.ingestion_service
-    usgs_adapter = FakeAdapter([event()])
+    usgs_adapter = FakeAdapter(
+        [event(data_classification=DataClassification.REAL_API)]
+    )
     eonet_adapter = FakeAdapter()
     service.adapters = {
         "usgs": usgs_adapter,
@@ -694,6 +703,7 @@ def test_ingestion_api_is_idempotent_correlates_precise_cross_source_quakes_and_
                 latitude=37.5001,
                 longitude=-122.5001,
                 title="Corroborating earthquake report",
+                data_classification=DataClassification.REAL_API,
             )
         ]
         second = client.post("/ingestion/run")
@@ -702,7 +712,12 @@ def test_ingestion_api_is_idempotent_correlates_precise_cross_source_quakes_and_
         assert second.json()["sources"][3]["duplicates_skipped"] == 1
         assert analysis_calls == ["us123"]
 
-        usgs_adapter.events = [event(title="Updated earthquake source report")]
+        usgs_adapter.events = [
+            event(
+                title="Updated earthquake source report",
+                data_classification=DataClassification.REAL_API,
+            )
+        ]
         third = client.post("/ingestion/run")
         assert third.status_code == 200
         assert third.json()["sources"][0]["incidents_updated"] == 1
@@ -714,6 +729,14 @@ def test_ingestion_api_is_idempotent_correlates_precise_cross_source_quakes_and_
         assert result["total"] == 1
         incident_item = result["items"][0]
         assert incident_item["incident"]["title"] == "Updated earthquake source report"
+        assert (
+            incident_item["data_classification"]
+            == DataClassification.REAL_API.value
+        )
+        assert (
+            incident_item["incident"]["data_classification"]
+            == DataClassification.REAL_API.value
+        )
         assert incident_item["incident"]["people_affected"] is None
         assert incident_item["field_confidence"]["severity"] == "estimated"
         assert incident_item["field_confidence"]["people_affected"] == "unknown"
@@ -727,6 +750,10 @@ def test_ingestion_api_is_idempotent_correlates_precise_cross_source_quakes_and_
         assert len(result["items"][0]["sources"]) == 2
         first_source = incident_item["sources"][0]
         assert first_source["source"] == "usgs"
+        assert (
+            first_source["data_classification"]
+            == DataClassification.REAL_API.value
+        )
         assert first_source["source_event_id"] == "us123"
         assert first_source["source_event_url"] == "https://example.test/event"
         assert first_source["event_time"].startswith("2026-01-02T03:04:00")
@@ -737,6 +764,10 @@ def test_ingestion_api_is_idempotent_correlates_precise_cross_source_quakes_and_
             if source["source"] == "nasa_eonet"
         )
         assert eonet_source["event_status"] == "historical"
+        assert (
+            eonet_source["data_classification"]
+            == DataClassification.REAL_API.value
+        )
         assert any(
             "severity is estimated" in warning
             for warning in first_source["analysis"]["validation"]["warnings"]

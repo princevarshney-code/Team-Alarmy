@@ -1,9 +1,11 @@
 from sqlalchemy import select
 
+from app.data_classification import DataClassification
 from app.agents import estimate_distance_km
 from app.database.connection import create_database_engine, create_session_factory
 from app.database.models import Base, Resource
-from seed import RESOURCES, seed_resources
+from app.database.models import Incident
+from seed import INCIDENTS, RESOURCES, seed_incidents, seed_resources
 
 
 def test_seed_updates_only_known_demo_resource_coordinates():
@@ -34,6 +36,7 @@ def test_seed_updates_only_known_demo_resource_coordinates():
         session.flush()
 
         seed_resources(session)
+        seed_incidents(session)
         session.flush()
 
         updated_demo = session.scalar(select(Resource).where(Resource.name == demo_name))
@@ -41,9 +44,25 @@ def test_seed_updates_only_known_demo_resource_coordinates():
             select(Resource).where(Resource.name == "Community-owned rescue unit")
         )
         assert (updated_demo.latitude, updated_demo.longitude) == (27.796, 78.8337)
+        assert updated_demo.data_classification == DataClassification.SIMULATED.value
         assert (untouched_user.latitude, untouched_user.longitude) == (28.0, 79.0)
+        assert (
+            untouched_user.data_classification == DataClassification.UNKNOWN.value
+        )
 
         for data in RESOURCES:
             _, _, latitude, longitude, _, _, _ = data
             assert estimate_distance_km(27.796, 78.8337, latitude, longitude) < 200
+            resource = session.scalar(
+                select(Resource).where(Resource.name == data[0])
+            )
+            assert (
+                resource.data_classification == DataClassification.SIMULATED.value
+            )
+
+        assert session.query(Incident).count() == len(INCIDENTS)
+        assert all(
+            incident.data_classification == DataClassification.SIMULATED.value
+            for incident in session.scalars(select(Incident)).all()
+        )
     engine.dispose()

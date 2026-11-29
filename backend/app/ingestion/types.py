@@ -2,6 +2,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
+from app.data_classification import DataClassification
+
 FieldConfidence = Literal["reported", "estimated", "unknown"]
 CONFIDENCE_FIELDS = (
     "severity",
@@ -89,6 +91,7 @@ class NormalizedEvent:
     immediate_danger: bool | None
     source_confidence: str | None
     alert_level: str | None
+    data_classification: DataClassification = DataClassification.UNKNOWN
     metadata: dict[str, Any] = field(default_factory=dict)
     magnitude: float | None = None
 
@@ -105,6 +108,7 @@ class NormalizedEvent:
             "people_affected": self.people_affected,
             "status": "pending",
             "immediate_danger": self.immediate_danger,
+            "data_classification": self.data_classification.value,
         }
 
     def analysis_data(self) -> dict[str, Any]:

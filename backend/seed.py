@@ -1,8 +1,10 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.data_classification import DataClassification
 from app.database.connection import create_database_engine, create_session_factory
 from app.database.models import Base, Incident, Resource
+from app.database.schema_updates import upgrade_database_schema
 
 
 INCIDENTS = [
@@ -51,46 +53,53 @@ def seed_resources(session: Session) -> None:
                     capacity=capacity,
                     availability=availability,
                     capability=capability,
+                    data_classification=DataClassification.SIMULATED.value,
                 )
             )
         else:
             resource.latitude = latitude
             resource.longitude = longitude
+            resource.data_classification = DataClassification.SIMULATED.value
+
+
+def seed_incidents(session: Session) -> None:
+    for data in INCIDENTS:
+        title = data[0]
+        incident = session.scalar(select(Incident).where(Incident.title == title))
+        if incident is None:
+            (
+                title,
+                description,
+                disaster_type,
+                severity,
+                urgency,
+                vulnerability,
+                latitude,
+                longitude,
+                people_affected,
+            ) = data
+            incident = Incident(
+                title=title,
+                description=description,
+                disaster_type=disaster_type,
+                severity=severity,
+                urgency=urgency,
+                vulnerability=vulnerability,
+                latitude=latitude,
+                longitude=longitude,
+                people_affected=people_affected,
+            )
+            session.add(incident)
+        incident.data_classification = DataClassification.SIMULATED.value
 
 
 def seed() -> None:
     engine = create_database_engine()
     Base.metadata.create_all(bind=engine)
+    upgrade_database_schema(engine)
     session_factory = create_session_factory(engine)
     with session_factory() as session:
-        for data in INCIDENTS:
-            title = data[0]
-            exists = session.scalar(select(Incident.id).where(Incident.title == title))
-            if exists is None:
-                (
-                    title,
-                    description,
-                    disaster_type,
-                    severity,
-                    urgency,
-                    vulnerability,
-                    latitude,
-                    longitude,
-                    people_affected,
-                ) = data
-                session.add(
-                    Incident(
-                        title=title,
-                        description=description,
-                        disaster_type=disaster_type,
-                        severity=severity,
-                        urgency=urgency,
-                        vulnerability=vulnerability,
-                        latitude=latitude,
-                        longitude=longitude,
-                        people_affected=people_affected,
-                    )
-                )
+        seed_incidents(session)
         seed_resources(session)
         session.commit()
     engine.dispose()

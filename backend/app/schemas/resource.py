@@ -1,5 +1,6 @@
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.data_classification import DataClassification
 from app.schemas.incident import require_nonempty
 
 
@@ -33,3 +34,4 @@ class ResourceResponse(BaseModel):
     capacity: int
     availability: bool
     capability: str
+    data_classification: DataClassification = DataClassification.UNKNOWN

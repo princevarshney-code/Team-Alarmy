@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api import dashboard, incidents, ingestion, intelligence, resources
 from app.database.connection import create_database_engine, create_session_factory
 from app.database.models import Base
+from app.database.schema_updates import upgrade_database_schema
 from app.ingestion.config import IngestionSettings
 from app.ingestion.service import IngestionService
 
@@ -37,6 +38,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         Base.metadata.create_all(bind=engine)
+        upgrade_database_schema(engine)
         await ingestion_service.start()
         try:
             yield

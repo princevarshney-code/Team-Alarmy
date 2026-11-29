@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 
+from app.data_classification import DataClassification
 from app.ingestion.config import IngestionSettings
 from app.ingestion.types import NormalizedEvent, SourceBatch, SourceFeedError
 
@@ -211,6 +212,7 @@ class UsgsAdapter:
             immediate_danger=immediate_danger,
             source_confidence=None,
             alert_level=str(alert) if alert is not None else None,
+            data_classification=DataClassification.REAL_API,
             metadata=metadata,
             magnitude=magnitude,
         )
@@ -493,6 +495,7 @@ class GdacsAdapter:
             immediate_danger=True if alert.lower() == "red" else None,
             source_confidence=None,
             alert_level=alert,
+            data_classification=DataClassification.REAL_API,
             metadata=metadata,
             magnitude=_parse_float(
                 severity_element.attrib.get("value")
@@ -675,6 +678,7 @@ class EonetAdapter:
             immediate_danger=None,
             source_confidence=None,
             alert_level=None,
+            data_classification=DataClassification.REAL_API,
             metadata=metadata,
         )
 
@@ -801,6 +805,7 @@ class FirmsAdapter:
             immediate_danger=None,
             source_confidence=confidence,
             alert_level=None,
+            data_classification=DataClassification.REAL_API,
             metadata=metadata,
         )
 

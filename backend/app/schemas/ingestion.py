@@ -3,6 +3,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from app.data_classification import DataClassification
 from app.schemas.incident import IncidentResponse
 
 FieldConfidenceStatus = Literal["reported", "estimated", "unknown"]
@@ -65,6 +66,7 @@ class IngestedSourceAttribution(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     source: str
+    data_classification: DataClassification = DataClassification.UNKNOWN
     source_event_id: str
     source_event_url: str | None
     source_updated_at: datetime | None
@@ -84,6 +86,7 @@ class IngestedSourceAttribution(BaseModel):
 
 class IngestedIncidentResponse(BaseModel):
     incident: IncidentResponse
+    data_classification: DataClassification = DataClassification.UNKNOWN
     sources: list[IngestedSourceAttribution]
     field_confidence: dict[str, FieldConfidenceStatus]
     confidence_warnings: list[str]

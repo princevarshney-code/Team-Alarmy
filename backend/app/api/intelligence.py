@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.data_classification import DataClassification
 from app.database.connection import get_db
 from app.database.models import Incident, IngestedEvent
 from app.ingestion.types import classify_field_confidence, field_confidence_warnings
@@ -40,6 +41,7 @@ def incident_to_dict(incident: Incident) -> dict[str, Any]:
         "status": incident.status,
         "created_at": incident.created_at,
         "immediate_danger": None,
+        "data_classification": incident.data_classification,
     }
 
 
@@ -96,6 +98,9 @@ def analyze(
                 )
             incident = payload.incident.model_dump(exclude_none=True)
             incident.setdefault("status", "pending")
+            incident.setdefault(
+                "data_classification", DataClassification.UNKNOWN.value
+            )
             incident = _apply_field_confidence(incident)
 
         result = analyze_incident(

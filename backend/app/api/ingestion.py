@@ -258,6 +258,7 @@ def list_ingested_incidents(
                 sources_by_incident.setdefault(row.incident_id, []).append(
                     IngestedSourceAttribution(
                         source=row.source,
+                        data_classification=row.data_classification,
                         source_event_id=row.source_event_id,
                         source_event_url=row.source_event_url,
                         source_updated_at=row.source_updated_at,
@@ -294,6 +295,9 @@ def list_ingested_incidents(
                 items.append(
                     IngestedIncidentResponse(
                         incident=incident_data,
+                        data_classification=incidents[
+                            incident_id
+                        ].data_classification,
                         sources=source_attributions,
                         field_confidence=field_confidence,
                         confidence_warnings=source_attributions[

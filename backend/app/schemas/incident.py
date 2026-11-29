@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.data_classification import DataClassification
+
 FieldConfidenceStatus = Literal["reported", "estimated", "unknown"]
 
 def require_nonempty(value: str) -> str:
@@ -58,5 +60,6 @@ class IncidentResponse(BaseModel):
     people_affected: int | None
     status: str
     created_at: datetime
+    data_classification: DataClassification = DataClassification.UNKNOWN
     field_confidence: dict[str, FieldConfidenceStatus] = Field(default_factory=dict)
     confidence_warnings: list[str] = Field(default_factory=list)

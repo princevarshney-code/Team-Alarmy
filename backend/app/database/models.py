@@ -10,8 +10,16 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app.data_classification import DATA_CLASSIFICATION_VALUES, DataClassification
+
+
+_CLASSIFICATION_VALUES_SQL = ", ".join(
+    f"'{value}'" for value in DATA_CLASSIFICATION_VALUES
+)
 
 
 class Base(DeclarativeBase):
@@ -27,6 +35,10 @@ class Incident(Base):
         CheckConstraint("latitude BETWEEN -90 AND 90", name="ck_incident_latitude"),
         CheckConstraint("longitude BETWEEN -180 AND 180", name="ck_incident_longitude"),
         CheckConstraint("people_affected > 0", name="ck_incident_people_affected"),
+        CheckConstraint(
+            f"data_classification IN ({_CLASSIFICATION_VALUES_SQL})",
+            name="ck_incident_data_classification",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
@@ -40,6 +52,12 @@ class Incident(Base):
     longitude: Mapped[float] = mapped_column(Float, nullable=False)
     people_affected: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
+    data_classification: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=DataClassification.UNKNOWN.value,
+        server_default=text("'UNKNOWN'"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
     )
@@ -51,6 +69,10 @@ class Resource(Base):
         CheckConstraint("latitude BETWEEN -90 AND 90", name="ck_resource_latitude"),
         CheckConstraint("longitude BETWEEN -180 AND 180", name="ck_resource_longitude"),
         CheckConstraint("capacity > 0", name="ck_resource_capacity"),
+        CheckConstraint(
+            f"data_classification IN ({_CLASSIFICATION_VALUES_SQL})",
+            name="ck_resource_data_classification",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
@@ -61,16 +83,32 @@ class Resource(Base):
     capacity: Mapped[int] = mapped_column(Integer, nullable=False)
     availability: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     capability: Mapped[str] = mapped_column(String(255), nullable=False)
+    data_classification: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=DataClassification.UNKNOWN.value,
+        server_default=text("'UNKNOWN'"),
+    )
 
 
 class IngestedEvent(Base):
     __tablename__ = "ingested_events"
     __table_args__ = (
         UniqueConstraint("source", "source_event_id", name="uq_ingested_source_event"),
+        CheckConstraint(
+            f"data_classification IN ({_CLASSIFICATION_VALUES_SQL})",
+            name="ck_ingested_event_data_classification",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     source: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    data_classification: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=DataClassification.UNKNOWN.value,
+        server_default=text("'UNKNOWN'"),
+    )
     source_event_id: Mapped[str] = mapped_column(String(255), nullable=False)
     incident_id: Mapped[int] = mapped_column(
         ForeignKey("incidents.id", ondelete="CASCADE"), nullable=False, index=True

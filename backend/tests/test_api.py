@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app.data_classification import DataClassification
 from app.database.models import IngestedEvent
 from app.main import create_app
 
@@ -47,10 +48,16 @@ def test_health(client):
 
 
 def test_create_and_retrieve_incidents(client):
-    created = client.post("/api/incidents", json=incident_payload())
+    created = client.post(
+        "/api/incidents",
+        json=incident_payload(data_classification="VERIFIED_MANUAL"),
+    )
     assert created.status_code == 201
     incident_id = created.json()["id"]
     assert created.json()["status"] == "pending"
+    assert (
+        created.json()["data_classification"] == DataClassification.UNKNOWN.value
+    )
     assert client.get("/api/incidents").json()[0]["id"] == incident_id
     assert client.get(f"/api/incidents/{incident_id}").status_code == 200
 
@@ -103,6 +110,9 @@ def test_rejects_invalid_severity_and_coordinates(client):
 def test_creates_lists_and_updates_resources(client):
     created = client.post("/api/resources", json=resource_payload())
     assert created.status_code == 201
+    assert (
+        created.json()["data_classification"] == DataClassification.UNKNOWN.value
+    )
     resource_id = created.json()["id"]
     assert len(client.get("/api/resources/available").json()) == 1
     updated = client.patch(

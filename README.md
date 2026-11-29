@@ -91,13 +91,15 @@ From the `backend` directory:
 python -m uvicorn app.main:app --reload
 ```
 
-The API is served at `http://127.0.0.1:8000`. Swagger UI is at `/docs` and ReDoc at `/redoc`. Database tables are created when the application starts.
+The API is served at `http://127.0.0.1:8000`. Swagger UI is at `/docs` and ReDoc at `/redoc`. Database tables are created when the application starts. Startup also applies an idempotent, additive SQLite schema update for data classification; existing rows are retained, and records without known provenance default to `UNKNOWN`.
 
 For local cross-origin frontends, CORS allows `localhost` and `127.0.0.1` on ports 3000 and 5173. Add the deployed frontend's exact origin to the explicit allowlist in `app/main.py` before deployment; wildcard origins are not enabled.
 
 ### External disaster-data ingestion
 
 The ingestion scheduler starts with the API by default. It runs one background poller per configured source, uses bounded HTTP timeouts, continues if one provider fails, and stops cleanly with the FastAPI lifespan. New metadata is stored in additive `ingested_events` and `ingestion_source_states` tables; existing incidents and resources are not dropped or recreated.
+
+Incident, resource, and source-observation responses expose a data classification: `REAL_API`, `VERIFIED_MANUAL`, `SIMULATED`, `ESTIMATED`, or `UNKNOWN`. Imported observations are `REAL_API`; this describes their origin, not the certainty of every field. Derived or unavailable fields retain their separate reported/estimated/unknown confidence metadata. API-created records default to `UNKNOWN`; manual entry alone does not establish independent verification.
 
 Sources and default polling:
 
@@ -137,7 +139,7 @@ Optional, from `backend` only. Run only against an isolated, disposable demo dat
 python seed.py
 ```
 
-This inserts ten fictional incidents and fifteen fictional resources for a synthetic demo. It skips records with matching demo titles/names and refreshes coordinates only for its exact `Demo ... Unit NN` resource fixtures; other resources are left unchanged. Do not use these records as real incident data.
+This inserts ten fictional incidents and fifteen fictional resources for a synthetic demo. These records are classified as `SIMULATED`. It skips records with matching demo titles/names and refreshes coordinates only for its exact `Demo ... Unit NN` resource fixtures; other resources are left unchanged. Do not use these records as real incident data.
 
 ## Run tests
 

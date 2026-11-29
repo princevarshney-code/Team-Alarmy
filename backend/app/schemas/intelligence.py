@@ -2,6 +2,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.data_classification import DataClassification
+
 
 class IncidentAnalysisInput(BaseModel):
     title: str | None = None
@@ -52,6 +54,7 @@ class RecommendedResource(BaseModel):
     latitude: float
     longitude: float
     availability: bool
+    data_classification: DataClassification = DataClassification.UNKNOWN
 
 
 class RoutingEstimate(BaseModel):

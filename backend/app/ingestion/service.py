@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agents import estimate_distance_km
+from app.data_classification import DataClassification
 from app.database.models import Incident, IngestedEvent, IngestionSourceState
 from app.ingestion.config import IngestionSettings
 from app.ingestion.sources import (
@@ -65,6 +66,7 @@ def _serialize_analysis(incident_id: int, state: dict[str, Any]) -> dict[str, An
                 "latitude": resource.latitude,
                 "longitude": resource.longitude,
                 "availability": resource.availability,
+                "data_classification": resource.data_classification,
             }
             for resource in resources
         ],
@@ -433,7 +435,13 @@ class IngestionService:
             existing.source_confidence = event.source_confidence
             existing.alert_level = event.alert_level
             existing.magnitude = event.magnitude
+            existing.data_classification = event.data_classification.value
             incident = session.get(Incident, existing.incident_id)
+            if (
+                incident is not None
+                and event.data_classification is DataClassification.REAL_API
+            ):
+                incident.data_classification = event.data_classification.value
             changed = existing.analysis_signature != signature
             if changed and incident is not None:
                 self._update_incident(incident, event)
@@ -458,8 +466,11 @@ class IngestionService:
             })
             session.add(incident)
             session.flush()
+        elif event.data_classification is DataClassification.REAL_API:
+            incident.data_classification = event.data_classification.value
         ingested = IngestedEvent(
             source=event.source,
+            data_classification=event.data_classification.value,
             source_event_id=event.source_event_id,
             incident_id=incident.id,
             source_event_url=event.source_event_url,
