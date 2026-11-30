@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import dashboard, incidents, ingestion, intelligence, resources
+from app.auth import routes as auth
 from app.database.connection import create_database_engine, create_session_factory
 from app.database.models import Base
 from app.database.schema_updates import upgrade_database_schema
@@ -37,6 +38,9 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        from app.auth.security import validate_jwt_configuration
+
+        validate_jwt_configuration()
         Base.metadata.create_all(bind=engine)
         upgrade_database_schema(engine)
         await ingestion_service.start()
@@ -79,6 +83,7 @@ def create_app(
     application.include_router(dashboard.router)
     application.include_router(intelligence.router)
     application.include_router(ingestion.router)
+    application.include_router(auth.router)
 
     @application.get("/health", tags=["health"])
     def health() -> dict[str, str]:

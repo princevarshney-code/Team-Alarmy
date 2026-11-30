@@ -12,6 +12,7 @@ from app.agents import (
 from app.database.models import Resource
 from app.ingestion.types import classify_field_confidence, field_confidence_warnings
 from app.main import create_app
+from tests.auth_helpers import authenticate_client
 
 
 def valid_incident(**overrides):
@@ -48,6 +49,7 @@ def resource(resource_id, resource_type, **overrides):
 def client():
     application = create_app("sqlite://", enable_ingestion=False)
     with TestClient(application) as test_client:
+        authenticate_client(test_client)
         yield test_client
 
 
@@ -346,6 +348,7 @@ def test_configured_service_radius_is_enforced_by_intelligence_api(monkeypatch):
     application = create_app("sqlite://", enable_ingestion=False)
 
     with TestClient(application) as client:
+        authenticate_client(client)
         response = client.post(
             "/api/resources",
             json={

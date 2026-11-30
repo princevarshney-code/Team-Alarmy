@@ -6,3 +6,5 @@ python-dotenv>=1.0,<2.0
 pytest>=8.0,<9.0
 httpx>=0.27,<1.0
 langgraph>=0.2,<2.0
+argon2-cffi>=23.1,<26
+PyJWT>=2.8,<3.0

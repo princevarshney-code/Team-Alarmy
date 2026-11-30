@@ -1,4 +1,4 @@
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 from app.data_classification import DataClassification
 from app.database.connection import create_database_engine
@@ -159,5 +159,38 @@ def test_simulated_backfill_preserves_existing_non_unknown_classifications():
         ]
         assert incident_classes == expected
         assert resource_classes == expected
+    finally:
+        engine.dispose()
+
+
+def test_auth_migration_is_additive_and_idempotent():
+    engine = create_database_engine("sqlite://")
+    try:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "CREATE TABLE incidents (id INTEGER PRIMARY KEY, title VARCHAR(200) NOT NULL, "
+                "description TEXT NOT NULL)"
+            )
+            connection.exec_driver_sql(
+                "CREATE TABLE resources (id INTEGER PRIMARY KEY, name VARCHAR(200) NOT NULL)"
+            )
+            connection.exec_driver_sql(
+                "CREATE TABLE ingested_events (id INTEGER PRIMARY KEY, source VARCHAR(40) NOT NULL, "
+                "incident_id INTEGER NOT NULL)"
+            )
+            connection.exec_driver_sql(
+                "INSERT INTO incidents (id, title, description) VALUES "
+                "(12, 'Existing incident', 'Must remain unchanged.')"
+            )
+
+        upgrade_database_schema(engine)
+        upgrade_database_schema(engine)
+
+        with engine.connect() as connection:
+            tables = set(inspect(connection).get_table_names())
+            assert {"users", "audit_logs"} <= tables
+            assert connection.execute(
+                text("SELECT id, title, description FROM incidents")
+            ).one() == (12, "Existing incident", "Must remain unchanged.")
     finally:
         engine.dispose()

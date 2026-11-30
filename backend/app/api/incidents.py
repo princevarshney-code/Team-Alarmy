@@ -4,12 +4,23 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.auth.audit import record_audit
+from app.auth.dependencies import get_current_user, require_role
+from app.auth.schemas import Role
 from app.database.connection import get_db
-from app.database.models import Incident, IngestedEvent
+from app.database.models import Incident, IngestedEvent, User
 from app.ingestion.types import classify_field_confidence, field_confidence_warnings
 from app.schemas.incident import IncidentCreate, IncidentResponse, IncidentUpdate
 
-router = APIRouter(prefix="/api/incidents", tags=["incidents"])
+router = APIRouter(
+    prefix="/api/incidents",
+    tags=["incidents"],
+    dependencies=[
+        Depends(
+            require_role(Role.ADMIN, Role.DISPATCHER, Role.ANALYST, Role.VIEWER)
+        )
+    ],
+)
 
 
 def _source_metadata_by_incident(
@@ -70,12 +81,28 @@ def _incident_response(
     return IncidentResponse.model_validate(response_data)
 
 
-@router.post("", response_model=IncidentResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=IncidentResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_role(Role.ADMIN, Role.DISPATCHER))],
+)
 def create_incident(
-    payload: IncidentCreate, db: Session = Depends(get_db)
+    payload: IncidentCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> IncidentResponse:
     incident = Incident(**payload.model_dump())
     db.add(incident)
+    db.flush()
+    record_audit(
+        db,
+        user_id=current_user.id,
+        action="create",
+        entity_type="incident",
+        entity_id=incident.id,
+        after=payload.model_dump(),
+    )
     db.commit()
     db.refresh(incident)
     return _incident_response(incident)
@@ -104,26 +131,60 @@ def get_incident(
     return _incident_response(incident, metadata_by_incident.get(incident.id))
 
 
-@router.patch("/{incident_id}", response_model=IncidentResponse)
+@router.patch(
+    "/{incident_id}",
+    response_model=IncidentResponse,
+    dependencies=[Depends(require_role(Role.ADMIN, Role.DISPATCHER))],
+)
 def update_incident(
-    incident_id: int, payload: IncidentUpdate, db: Session = Depends(get_db)
+    incident_id: int,
+    payload: IncidentUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> IncidentResponse:
     incident = db.get(Incident, incident_id)
     if incident is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Incident not found")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    before = {field: getattr(incident, field) for field in updates}
+    for field, value in updates.items():
         setattr(incident, field, value)
+    record_audit(
+        db,
+        user_id=current_user.id,
+        action="update",
+        entity_type="incident",
+        entity_id=incident.id,
+        before=before,
+        after=updates,
+    )
     db.commit()
     db.refresh(incident)
     metadata_by_incident = _source_metadata_by_incident(db, [incident.id])
     return _incident_response(incident, metadata_by_incident.get(incident.id))
 
 
-@router.delete("/{incident_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_incident(incident_id: int, db: Session = Depends(get_db)) -> Response:
+@router.delete(
+    "/{incident_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_role(Role.ADMIN))],
+)
+def delete_incident(
+    incident_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> Response:
     incident = db.get(Incident, incident_id)
     if incident is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Incident not found")
+    record_audit(
+        db,
+        user_id=current_user.id,
+        action="delete",
+        entity_type="incident",
+        entity_id=incident.id,
+        before={"id": incident.id},
+    )
     db.delete(incident)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

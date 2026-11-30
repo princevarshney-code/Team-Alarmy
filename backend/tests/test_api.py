@@ -4,12 +4,14 @@ from fastapi.testclient import TestClient
 from app.data_classification import DataClassification
 from app.database.models import IngestedEvent
 from app.main import create_app
+from tests.auth_helpers import authenticate_client
 
 
 @pytest.fixture
 def client():
     application = create_app("sqlite://", enable_ingestion=False)
     with TestClient(application) as test_client:
+        authenticate_client(test_client)
         yield test_client
 
 

@@ -3,10 +3,20 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.auth.dependencies import require_role
+from app.auth.schemas import Role
 from app.database.connection import get_db
 from app.database.models import Incident, Resource
 
-router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
+router = APIRouter(
+    prefix="/api/dashboard",
+    tags=["dashboard"],
+    dependencies=[
+        Depends(
+            require_role(Role.ADMIN, Role.DISPATCHER, Role.ANALYST, Role.VIEWER)
+        )
+    ],
+)
 
 
 class DashboardSummary(BaseModel):

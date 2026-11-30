@@ -2,11 +2,16 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
-from app.database.models import Incident, IngestedEvent, IngestionSourceState
+from app.auth.audit import record_audit
+from app.auth.dependencies import get_current_user, require_role
+from app.auth.schemas import Role
+from app.database.connection import get_db
+from app.database.models import Incident, IngestedEvent, IngestionSourceState, User
 from app.ingestion.service import IngestionService
 from app.ingestion.types import classify_field_confidence, field_confidence_warnings
 from app.schemas.ingestion import (
@@ -20,7 +25,15 @@ from app.schemas.ingestion import (
 )
 from app.schemas.incident import IncidentResponse
 
-router = APIRouter(prefix="/ingestion", tags=["ingestion"])
+router = APIRouter(
+    prefix="/ingestion",
+    tags=["ingestion"],
+    dependencies=[
+        Depends(
+            require_role(Role.ADMIN, Role.DISPATCHER, Role.ANALYST, Role.VIEWER)
+        )
+    ],
+)
 
 
 def _eonet_event_status(
@@ -109,9 +122,32 @@ def list_ingestion_sources(request: Request) -> list[dict[str, Any]]:
     return _service(request).source_definitions()
 
 
-@router.post("/run", response_model=IngestionRunResponse)
-async def run_ingestion(request: Request) -> IngestionRunResponse:
+@router.post(
+    "/run",
+    response_model=IngestionRunResponse,
+    dependencies=[Depends(require_role(Role.ADMIN))],
+)
+async def run_ingestion(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> IngestionRunResponse:
     service = _service(request)
+    record_audit(
+        db,
+        user_id=current_user.id,
+        action="trigger",
+        entity_type="ingestion",
+        entity_id="all",
+    )
+    try:
+        db.commit()
+    except SQLAlchemyError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to record the ingestion request.",
+        ) from error
     try:
         result = await service.run_once()
     except SQLAlchemyError as error:

@@ -7,6 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.auth.dependencies import require_role
+from app.auth.schemas import Role
 from app.data_classification import DataClassification
 from app.database.connection import get_db
 from app.database.models import Incident, IngestedEvent
@@ -23,7 +25,13 @@ from app.schemas.intelligence import (
 from app.workflows.intelligence import analyze_incident
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/intelligence", tags=["intelligence"])
+router = APIRouter(
+    prefix="/intelligence",
+    tags=["intelligence"],
+    dependencies=[
+        Depends(require_role(Role.ADMIN, Role.DISPATCHER, Role.ANALYST))
+    ],
+)
 
 
 def incident_to_dict(incident: Incident) -> dict[str, Any]:

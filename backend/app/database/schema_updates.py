@@ -1,6 +1,7 @@
 from sqlalchemy import Engine, inspect, text
 
 from app.data_classification import DATA_CLASSIFICATION_VALUES
+from app.database.models import AuditLog, User
 
 CLASSIFIED_TABLES = ("incidents", "resources", "ingested_events")
 EXTERNAL_SOURCES = ("usgs", "gdacs", "nasa_firms", "nasa_eonet")
@@ -10,6 +11,8 @@ def upgrade_database_schema(engine: Engine) -> None:
     """Apply additive, repeatable schema updates without replacing existing tables."""
     allowed_values = ", ".join(f"'{value}'" for value in DATA_CLASSIFICATION_VALUES)
     with engine.begin() as connection:
+        User.__table__.create(connection, checkfirst=True)
+        AuditLog.__table__.create(connection, checkfirst=True)
         inspector = inspect(connection)
         for table in CLASSIFIED_TABLES:
             if table not in inspector.get_table_names():

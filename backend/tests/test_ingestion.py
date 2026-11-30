@@ -13,6 +13,7 @@ from app.ingestion.types import NormalizedEvent, SourceBatch, SourceFeedError
 from app.database.models import Base, Incident, IngestedEvent
 from app.ingestion.service import _safe_failure
 from app.main import create_app
+from tests.auth_helpers import authenticate_client
 
 
 def settings(*, enabled=True, firms_map_key=None, eonet_recency_days=30):
@@ -679,6 +680,7 @@ def test_ingestion_api_is_idempotent_correlates_precise_cross_source_quakes_and_
     service._analyze_and_save = track_analysis
 
     with TestClient(application) as client:
+        authenticate_client(client)
         service.settings = settings(enabled=True)
         first = client.post("/ingestion/run")
         assert first.status_code == 200
