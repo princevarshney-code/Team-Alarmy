@@ -14,7 +14,7 @@ from app.agents import (
     triage_incident,
     validate_incident,
 )
-from app.database.models import Resource
+from app.database.models import Assignment, Resource
 
 
 class IntelligenceState(TypedDict, total=False):
@@ -42,8 +42,18 @@ def triage_node(state: IntelligenceState) -> dict[str, Any]:
 
 
 def resource_matching_node(state: IntelligenceState) -> dict[str, Any]:
+    committed_resources = (
+        select(Assignment.resource_id)
+        .where(Assignment.status.in_(("APPROVED", "ACTIVE")))
+    )
     resources = list(
-        state["db"].scalars(select(Resource).order_by(Resource.id)).all()
+        state["db"]
+        .scalars(
+            select(Resource)
+            .where(Resource.id.not_in(committed_resources))
+            .order_by(Resource.id)
+        )
+        .all()
     )
     matches, reason = match_resources(
         state["incident"],

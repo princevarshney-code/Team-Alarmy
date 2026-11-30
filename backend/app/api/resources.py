@@ -1,12 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.audit import record_audit
 from app.auth.dependencies import get_current_user, require_role
 from app.auth.schemas import Role
+from app.assignments import replan_for_unavailable_resource
 from app.database.connection import get_db
-from app.database.models import Resource, User
+from app.database.models import Assignment, Resource, User
 from app.schemas.resource import (
     ResourceAvailabilityUpdate,
     ResourceCreate,
@@ -58,7 +59,17 @@ def list_resources(db: Session = Depends(get_db)) -> list[Resource]:
 
 @router.get("/available", response_model=list[ResourceResponse])
 def list_available_resources(db: Session = Depends(get_db)) -> list[Resource]:
-    statement = select(Resource).where(Resource.availability.is_(True)).order_by(Resource.id)
+    committed_resources = select(Assignment.resource_id).where(
+        Assignment.status.in_(("APPROVED", "ACTIVE"))
+    )
+    statement = (
+        select(Resource)
+        .where(
+            Resource.availability.is_(True),
+            Resource.id.not_in(committed_resources),
+        )
+        .order_by(Resource.id)
+    )
     return list(db.scalars(statement).all())
 
 
@@ -78,6 +89,7 @@ def get_resource(resource_id: int, db: Session = Depends(get_db)) -> Resource:
 def update_resource_availability(
     resource_id: int,
     payload: ResourceAvailabilityUpdate,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Resource:
@@ -86,6 +98,13 @@ def update_resource_availability(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found")
     before = {"availability": resource.availability}
     resource.availability = payload.availability
+    if before["availability"] and not payload.availability:
+        replan_for_unavailable_resource(
+            db,
+            resource,
+            triggered_by=current_user.id,
+            resource_radius_km=request.app.state.ingestion_service.settings.resource_radius_km,
+        )
     record_audit(
         db,
         user_id=current_user.id,
@@ -113,6 +132,16 @@ def delete_resource(
     resource = db.get(Resource, resource_id)
     if resource is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found")
+    has_assignments = db.scalar(
+        select(Assignment.id)
+        .where(Assignment.resource_id == resource.id)
+        .limit(1)
+    )
+    if has_assignments is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Resources with assignment history cannot be deleted.",
+        )
     record_audit(
         db,
         user_id=current_user.id,

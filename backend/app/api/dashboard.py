@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import require_role
 from app.auth.schemas import Role
 from app.database.connection import get_db
-from app.database.models import Incident, Resource
+from app.database.models import Assignment, Incident, Resource
 
 router = APIRouter(
     prefix="/api/dashboard",
@@ -44,12 +44,17 @@ def get_dashboard_summary(db: Session = Depends(get_db)) -> DashboardSummary:
         or 0
     )
     total_resources = db.scalar(select(func.count()).select_from(Resource)) or 0
-    available_resources = (
-        db.scalar(
-            select(func.count()).select_from(Resource).where(Resource.availability.is_(True))
-        )
-        or 0
+    committed_resources = select(Assignment.resource_id).where(
+        Assignment.status.in_(("APPROVED", "ACTIVE"))
     )
+    available_resources = db.scalar(
+        select(func.count())
+        .select_from(Resource)
+        .where(
+            Resource.availability.is_(True),
+            Resource.id.not_in(committed_resources),
+        )
+    ) or 0
     return DashboardSummary(
         total_incidents=total_incidents,
         pending_incidents=pending_incidents,

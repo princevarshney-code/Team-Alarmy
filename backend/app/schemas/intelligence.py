@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -55,6 +55,7 @@ class RecommendedResource(BaseModel):
     longitude: float
     availability: bool
     data_classification: DataClassification = DataClassification.UNKNOWN
+    approval_status: Literal["ADVISORY"] = "ADVISORY"
 
 
 class RoutingEstimate(BaseModel):

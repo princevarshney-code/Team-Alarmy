@@ -6,7 +6,15 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import dashboard, incidents, ingestion, intelligence, resources
+from app.api import (
+    assignments,
+    dashboard,
+    evaluation,
+    incidents,
+    ingestion,
+    intelligence,
+    resources,
+)
 from app.auth import routes as auth
 from app.database.connection import create_database_engine, create_session_factory
 from app.database.models import Base
@@ -39,8 +47,10 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         from app.auth.security import validate_jwt_configuration
+        from app.duplicate_detection import DuplicateDetectionSettings
 
         validate_jwt_configuration()
+        DuplicateDetectionSettings.from_environment()
         Base.metadata.create_all(bind=engine)
         upgrade_database_schema(engine)
         await ingestion_service.start()
@@ -83,6 +93,8 @@ def create_app(
     application.include_router(dashboard.router)
     application.include_router(intelligence.router)
     application.include_router(ingestion.router)
+    application.include_router(assignments.router)
+    application.include_router(evaluation.router)
     application.include_router(auth.router)
 
     @application.get("/health", tags=["health"])

@@ -488,6 +488,7 @@ def test_analysis_endpoint_runs_complete_graph(client):
     assert [item["resource_type"] for item in result["recommended_resources"]] == [
         "rescue_team"
     ]
+    assert result["recommended_resources"][0]["approval_status"] == "ADVISORY"
     assert result["routing_estimates"][0]["distance_km"] > 0
     assert "straight-line" in result["routing_estimates"][0]["method"]
     assert result["dispatch_recommendation"]["dispatch_performed"] is False

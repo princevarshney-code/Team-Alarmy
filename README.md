@@ -18,7 +18,10 @@ A decision-support prototype for recording incidents, viewing rescue-resource av
 - **Triage Agent** computes priority from available data; unknown inputs do not become positive facts, and estimates are identified.
 - **Resource Agent** matches compatible, available resources using incident coordinates and the configured service radius.
 - **Routing Agent** estimates straight-line distance; it does not calculate road routes.
-- **Dispatch Coordinator** returns recommendations only and never assigns or dispatches resources.
+- **Dispatch Coordinator** returns advisory recommendations only; the separate assignment workflow stores proposals for human approval and never dispatches resources.
+- **Duplicate detection** flags likely duplicate incident reports with match reasons; it does not merge or delete incident records.
+- **Assignment and replanning** reserve a resource only after approval, prevent multiple committed assignments, and retain decision/replan history.
+- **Scenario evaluation** computes comparative metrics from built-in simulated scenarios; it does not measure live operational outcomes.
 - **LangGraph workflow** orders validation, triage, matching, routing, and the recommendation step.
 
 ## Folder structure
@@ -30,16 +33,22 @@ backend/
     main.py
     api/
       __init__.py
+      assignments.py
       dashboard.py
+      evaluation.py
       incidents.py
       ingestion.py
       intelligence.py
       resources.py
     agents.py
+    assignments.py
     database/
       __init__.py
       connection.py
       models.py
+      schema_updates.py
+    duplicate_detection.py
+    evaluation.py
     ingestion/
       config.py
       service.py
@@ -50,6 +59,7 @@ backend/
       incident.py
       intelligence.py
       ingestion.py
+      operations.py
       resource.py
     workflows/
       intelligence.py
@@ -91,7 +101,7 @@ From the `backend` directory:
 python -m uvicorn app.main:app --reload
 ```
 
-The API is served at `http://127.0.0.1:8000`. Swagger UI is at `/docs` and ReDoc at `/redoc`. Database tables are created when the application starts. Startup applies idempotent, additive SQLite schema updates for data classification and authentication/audit records; existing rows are retained, and records without known provenance default to `UNKNOWN`.
+The API is served at `http://127.0.0.1:8000`. Swagger UI is at `/docs` and ReDoc at `/redoc`. Database tables are created when the application starts. Startup applies idempotent, additive SQLite schema updates for data classification, authentication/audit, duplicate tracking, assignments, decisions, and replanning; existing rows are retained, and records without known provenance default to `UNKNOWN`.
 
 Authentication requires `JWT_SECRET_KEY` to be set to a random value of at least 32 characters. Keep it in the ignored `backend/.env` file or a protected deployment secret store; never commit it. The example below sets a one-session development key, creates the first administrator interactively, and starts the server from `backend`:
 
@@ -111,6 +121,16 @@ python -m uvicorn app.main:app --reload
 | VIEWER | Yes | No | No | No | No | No |
 
 All application data routes require authentication. `GET /`, `GET /health`, and login remain public. Authenticated read endpoints include ingestion status/source/incident views; only ADMIN can manually trigger ingestion.
+
+### Duplicate tracking, assignments, and replanning
+
+New incident submissions are checked against existing incidents using normalized disaster type, geographic distance, time difference, and description-token similarity. Matches are returned as duplicate flags with their score/reasons; incidents remain separate and existing ingestion source-ID and cross-provider earthquake correlation behavior is unchanged. The configurable thresholds are documented in `backend/.env.example`.
+
+`POST /api/assignments/recommendations` creates persisted `PROPOSED` assignments with `approval_status=PENDING`; a proposal does not reserve a resource. ADMIN or DISPATCHER must explicitly approve or reject it through `POST /api/assignments/{assignment_id}/decision`. Approval reserves the resource, and a database constraint prevents it from being committed to more than one `APPROVED` or `ACTIVE` assignment. Completing or cancelling an assignment releases the resource. Assignment decisions and changes are audit logged. `/intelligence/analyze` remains an advisory analysis API; its resource recommendations are marked `ADVISORY`, not approved assignment requests.
+
+Resource unavailability, incident severity changes with tracked proposals/commitments, and an operator-reported `BLOCKED` route can trigger replanning. Severity changes do not create assignment proposals for incidents that have no tracked assignment state; use the explicit replan endpoint when a new proposal set is desired. Previous proposals are retained in history, and replacement proposals still require approval. Route state is manually supplied (`UNKNOWN`, `CLEAR`, or `BLOCKED`); there is no live road-routing feed, and the system does not dispatch resources. Assignment create/decision/status/replan operations are limited to ADMIN and DISPATCHER; authenticated users can read assignments and replan history.
+
+`GET /api/evaluation/scenarios` computes precision, recall, F1, resource-conflict counts, and runtime measurements for deterministic simulated flood, earthquake, and fire scenarios. The conflict measure for the existing matcher counts overlapping first-choice suggestions, not committed allocation conflicts; these scenario metrics are illustrative and are not live-response or field-performance measurements.
 
 For local cross-origin frontends, CORS allows `localhost` and `127.0.0.1` on ports 3000 and 5173. Add the deployed frontend's exact origin to the explicit allowlist in `app/main.py` before deployment; wildcard origins are not enabled.
 
@@ -194,6 +214,16 @@ Tests use isolated in-memory SQLite databases and do not clear or modify the dev
 | DELETE | `/api/resources/{resource_id}` | Delete a resource |
 | GET | `/api/dashboard/summary` | Database-backed dashboard totals |
 | POST | `/intelligence/analyze` | Analyze an inline incident or an existing incident ID |
+| POST | `/api/assignments/recommendations` | ADMIN/DISPATCHER: persist pending assignment proposals |
+| GET | `/api/assignments` | List persisted assignment proposals and decisions |
+| GET | `/api/assignments/{assignment_id}` | Retrieve an assignment |
+| GET | `/api/assignments/{assignment_id}/decisions` | List assignment decision history |
+| POST | `/api/assignments/{assignment_id}/decision` | ADMIN/DISPATCHER: approve or reject a proposal |
+| PATCH | `/api/assignments/{assignment_id}/status` | ADMIN/DISPATCHER: update assignment lifecycle status |
+| PATCH | `/api/assignments/{assignment_id}/route-status` | ADMIN/DISPATCHER: record route status and replan if blocked |
+| GET | `/api/assignments/replans/{incident_id}` | List replan history for an incident |
+| POST | `/api/assignments/replan/{incident_id}` | ADMIN/DISPATCHER: request replanning |
+| GET | `/api/evaluation/scenarios` | Compute simulated scenario evaluation metrics |
 | GET | `/ingestion/status` | Scheduler state and per-source fetch/error counters |
 | GET | `/ingestion/sources` | Source descriptions, configuration, docs, and polling intervals |
 | POST | `/ingestion/run` | Manually poll all enabled sources once |

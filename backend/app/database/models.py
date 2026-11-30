@@ -6,6 +6,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -188,6 +189,131 @@ class AuditLog(Base):
     entity_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     before_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     after_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class IncidentDuplicateMatch(Base):
+    __tablename__ = "incident_duplicate_matches"
+    __table_args__ = (
+        UniqueConstraint("incident_id", name="uq_incident_duplicate_match_incident"),
+        CheckConstraint("distance_km >= 0", name="ck_duplicate_distance"),
+        CheckConstraint(
+            "description_similarity BETWEEN 0 AND 1",
+            name="ck_duplicate_description_similarity",
+        ),
+        CheckConstraint(
+            "time_difference_minutes >= 0", name="ck_duplicate_time_difference"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    incident_id: Mapped[int] = mapped_column(
+        ForeignKey("incidents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    possible_duplicate_of_id: Mapped[int | None] = mapped_column(
+        ForeignKey("incidents.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    distance_km: Mapped[float] = mapped_column(Float, nullable=False)
+    description_similarity: Mapped[float] = mapped_column(Float, nullable=False)
+    time_difference_minutes: Mapped[float] = mapped_column(Float, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class Assignment(Base):
+    __tablename__ = "assignments"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PROPOSED', 'APPROVED', 'REJECTED', 'ACTIVE', 'COMPLETED', 'CANCELLED')",
+            name="ck_assignment_status",
+        ),
+        CheckConstraint(
+            "approval_status IN ('PENDING', 'APPROVED', 'REJECTED')",
+            name="ck_assignment_approval_status",
+        ),
+        CheckConstraint(
+            "route_status IN ('UNKNOWN', 'CLEAR', 'BLOCKED')",
+            name="ck_assignment_route_status",
+        ),
+        CheckConstraint(
+            "estimated_distance_km >= 0", name="ck_assignment_estimated_distance"
+        ),
+        Index(
+            "uq_assignment_committed_resource",
+            "resource_id",
+            unique=True,
+            sqlite_where=text("status IN ('APPROVED', 'ACTIVE')"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    incident_id: Mapped[int] = mapped_column(
+        ForeignKey("incidents.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    resource_id: Mapped[int] = mapped_column(
+        ForeignKey("resources.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="PROPOSED")
+    approval_status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="PENDING"
+    )
+    estimated_distance_km: Mapped[float] = mapped_column(Float, nullable=False)
+    assignment_reason: Mapped[str] = mapped_column(Text, nullable=False)
+    route_status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="UNKNOWN"
+    )
+    proposed_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    approved_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
+class AssignmentDecision(Base):
+    __tablename__ = "assignment_decisions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    assignment_id: Mapped[int] = mapped_column(
+        ForeignKey("assignments.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    operator_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    decision: Mapped[str] = mapped_column(String(20), nullable=False)
+    comments: Mapped[str | None] = mapped_column(Text, nullable=True)
+    decided_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class ReplanHistory(Base):
+    __tablename__ = "replan_history"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    incident_id: Mapped[int | None] = mapped_column(
+        ForeignKey("incidents.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    triggered_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    trigger_reason: Mapped[str] = mapped_column(Text, nullable=False)
+    previous_recommendation_json: Mapped[str] = mapped_column(Text, nullable=False)
+    revised_recommendation_json: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
     )

@@ -63,3 +63,6 @@ class IncidentResponse(BaseModel):
     data_classification: DataClassification = DataClassification.UNKNOWN
     field_confidence: dict[str, FieldConfidenceStatus] = Field(default_factory=dict)
     confidence_warnings: list[str] = Field(default_factory=list)
+    possible_duplicate: bool = False
+    possible_duplicate_of_id: int | None = None
+    duplicate_reason: str | None = None

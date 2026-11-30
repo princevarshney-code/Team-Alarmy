@@ -188,7 +188,14 @@ def test_auth_migration_is_additive_and_idempotent():
 
         with engine.connect() as connection:
             tables = set(inspect(connection).get_table_names())
-            assert {"users", "audit_logs"} <= tables
+            assert {
+                "users",
+                "audit_logs",
+                "incident_duplicate_matches",
+                "assignments",
+                "assignment_decisions",
+                "replan_history",
+            } <= tables
             assert connection.execute(
                 text("SELECT id, title, description FROM incidents")
             ).one() == (12, "Existing incident", "Must remain unchanged.")
