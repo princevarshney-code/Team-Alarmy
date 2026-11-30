@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import (
     assignments,
+    audit_logs,
     dashboard,
     evaluation,
     incidents,
@@ -90,6 +91,7 @@ def create_app(
     )
     application.include_router(incidents.router)
     application.include_router(resources.router)
+    application.include_router(audit_logs.router)
     application.include_router(dashboard.router)
     application.include_router(intelligence.router)
     application.include_router(ingestion.router)

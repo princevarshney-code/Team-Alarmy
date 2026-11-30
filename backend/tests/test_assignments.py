@@ -118,6 +118,7 @@ def test_approval_is_audited_reserves_resource_and_completion_releases_it(client
         f"/api/assignments/{proposal['id']}/status", json={"status": "ACTIVE"}
     )
     assert active.status_code == 200
+    assert client.get("/api/resources/available").json() == []
     completed = client.patch(
         f"/api/assignments/{proposal['id']}/status", json={"status": "COMPLETED"}
     )

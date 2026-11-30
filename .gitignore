@@ -14,3 +14,15 @@ backend/*.db
 
 # Test cache
 .pytest_cache/
+
+# Frontend dependencies and build output
+node_modules/
+dist/
+.env.local
+.env.*.local
+# Root environment secrets
+.env
+
+# Root Python virtual environments
+venv/
+.venv/

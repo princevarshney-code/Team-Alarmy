@@ -317,3 +317,23 @@ Retrieve the dashboard:
 ```powershell
 Invoke-RestMethod -Uri http://127.0.0.1:8000/api/dashboard/summary
 ```
+
+## Frontend operations portal
+
+The React/Vite frontend is at the repository root and uses the existing FastAPI APIs without changing backend behavior.
+
+1. Start the backend from `backend` as described above. The frontend expects it at `http://127.0.0.1:8000`.
+2. From the repository root, install frontend dependencies and start Vite:
+
+   ```powershell
+   npm install
+   npm run dev
+   ```
+
+3. Open the Vite URL shown in the terminal (normally `http://localhost:5173`) and sign in with an administrator or other account already provisioned through the backend.
+
+Set `VITE_API_BASE_URL` in a root `.env.local` file to use another API origin. The default is `http://127.0.0.1:8000`; the backend CORS allowlist already includes Vite's local origins.
+
+The UI follows backend authorization: only ADMIN and DISPATCHER can create/update incidents or resources and operate assignments; only ADMIN can delete records, trigger ingestion, or manage users; ADMIN, DISPATCHER, and ANALYST can run intelligence analysis; VIEWER has read-only access. The API remains authoritative for all permissions. The bearer token is kept in browser session storage and is cleared on unauthorized responses or logout.
+
+Audit events are recorded by the backend but there is currently no audit-log read endpoint, so the Audit Logs page reports that limitation rather than showing fabricated records. Resource edits are limited to availability because that is the only resource update operation exposed by the API. User management supports create and role changes; the backend does not expose account activation changes.
