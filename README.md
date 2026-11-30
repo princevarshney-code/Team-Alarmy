@@ -91,7 +91,26 @@ From the `backend` directory:
 python -m uvicorn app.main:app --reload
 ```
 
-The API is served at `http://127.0.0.1:8000`. Swagger UI is at `/docs` and ReDoc at `/redoc`. Database tables are created when the application starts. Startup also applies an idempotent, additive SQLite schema update for data classification; existing rows are retained, and records without known provenance default to `UNKNOWN`.
+The API is served at `http://127.0.0.1:8000`. Swagger UI is at `/docs` and ReDoc at `/redoc`. Database tables are created when the application starts. Startup applies idempotent, additive SQLite schema updates for data classification and authentication/audit records; existing rows are retained, and records without known provenance default to `UNKNOWN`.
+
+Authentication requires `JWT_SECRET_KEY` to be set to a random value of at least 32 characters. Keep it in the ignored `backend/.env` file or a protected deployment secret store; never commit it. The example below sets a one-session development key, creates the first administrator interactively, and starts the server from `backend`:
+
+```powershell
+$env:JWT_SECRET_KEY = (python -c "import secrets; print(secrets.token_urlsafe(48))")
+python create_admin.py
+python -m uvicorn app.main:app --reload
+```
+
+`create_admin.py` prompts for the administrator username and password, requires a 12-character minimum, and stores only an Argon2 hash. For a persistent local setup, save the generated key in `backend/.env` instead of generating a new key after each restart. In Swagger, call `POST /api/auth/login` with the administrator credentials, then use **Authorize** with the returned bearer token. Administrators create other users at `POST /api/auth/users`; public registration is not available. Access tokens expire after 30 minutes by default.
+
+| Role | Read dashboard/incidents/resources | Create/update incidents/resources | Delete incidents/resources | Analyze intelligence | Trigger ingestion | Manage users |
+|---|---|---|---|---|---|---|
+| ADMIN | Yes | Yes | Yes | Yes | Yes | Yes |
+| DISPATCHER | Yes | Yes | No | Yes | No | No |
+| ANALYST | Yes | No | No | Yes | No | No |
+| VIEWER | Yes | No | No | No | No | No |
+
+All application data routes require authentication. `GET /`, `GET /health`, and login remain public. Authenticated read endpoints include ingestion status/source/incident views; only ADMIN can manually trigger ingestion.
 
 For local cross-origin frontends, CORS allows `localhost` and `127.0.0.1` on ports 3000 and 5173. Add the deployed frontend's exact origin to the explicit allowlist in `app/main.py` before deployment; wildcard origins are not enabled.
 
@@ -157,6 +176,11 @@ Tests use isolated in-memory SQLite databases and do not clear or modify the dev
 |---|---|---|
 | GET | `/` | API service information |
 | GET | `/health` | Health check |
+| POST | `/api/auth/login` | Exchange credentials for a time-limited bearer token |
+| GET | `/api/auth/me` | Retrieve the authenticated user |
+| POST | `/api/auth/users` | ADMIN: create a user |
+| GET | `/api/auth/users` | ADMIN: list users |
+| PATCH | `/api/auth/users/{user_id}/role` | ADMIN: change a user's role |
 | POST | `/api/incidents` | Create an incident |
 | GET | `/api/incidents` | List incidents |
 | GET | `/api/incidents/{incident_id}` | Retrieve one incident |
@@ -195,11 +219,12 @@ these are straight-line estimates, not road-travel routes.
 ## Demonstration procedure
 
 1. Install dependencies with `python -m pip install -r requirements.txt` from `backend`.
-2. From `backend`, start the application with `python -m uvicorn app.main:app --reload`.
-3. Open `http://127.0.0.1:8000/docs`; review `/ingestion/status` and `/ingestion/sources` for current per-source state and configuration.
-4. Use `GET /api/incidents` to select an existing incident, then submit its ID to `POST /intelligence/analyze`.
-5. Review validation warnings, triage confidence, nearby-resource distance/radius results, routing estimate, and the dispatch recommendation. Confirm the response indicates no assignment or dispatch.
-6. Use `GET /ingestion/incidents` to inspect source attribution, event status, and reported/estimated/unknown field confidence. Do not use manual ingestion for a read-only demonstration: it can add newly fetched feed records to the configured database.
+2. From `backend`, set a random `JWT_SECRET_KEY` and run `python create_admin.py` to securely provision the first administrator.
+3. Start the application with `python -m uvicorn app.main:app --reload`.
+4. Open `http://127.0.0.1:8000/docs`, call `POST /api/auth/login` with the administrator credentials, and use **Authorize** with the returned bearer token.
+5. Review `/ingestion/status` and `/ingestion/sources`; use `GET /api/incidents` to select an incident, then submit its ID to `POST /intelligence/analyze`.
+6. Review validation warnings, triage confidence, nearby-resource distance/radius results, routing estimate, and the dispatch recommendation. Confirm the response indicates no assignment or dispatch.
+7. Use `GET /ingestion/incidents` to inspect source attribution, event status, and reported/estimated/unknown field confidence. Do not use manual ingestion for a read-only demonstration: it can add newly fetched feed records to the configured database.
 
 Example inline analysis request:
 
