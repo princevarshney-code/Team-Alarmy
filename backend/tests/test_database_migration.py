@@ -1,8 +1,28 @@
 from sqlalchemy import inspect, text
+from sqlalchemy.dialects import postgresql, sqlite
+from sqlalchemy.schema import CreateIndex
 
 from app.data_classification import DataClassification
 from app.database.connection import create_database_engine
+from app.database.models import Assignment
 from app.database.schema_updates import upgrade_database_schema
+
+
+def test_assignment_unique_index_is_partial_for_sqlite_and_postgresql():
+    index = next(
+        index
+        for index in Assignment.__table__.indexes
+        if index.name == "uq_assignment_committed_resource"
+    )
+    expected_predicate = "WHERE status IN ('APPROVED', 'ACTIVE')"
+
+    sqlite_ddl = str(CreateIndex(index).compile(dialect=sqlite.dialect()))
+    postgresql_ddl = str(CreateIndex(index).compile(dialect=postgresql.dialect()))
+
+    assert "CREATE UNIQUE INDEX" in sqlite_ddl
+    assert expected_predicate in sqlite_ddl
+    assert "CREATE UNIQUE INDEX" in postgresql_ddl
+    assert expected_predicate in postgresql_ddl
 
 
 def test_classification_migration_is_additive_and_idempotent():

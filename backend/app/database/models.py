@@ -247,6 +247,7 @@ class Assignment(Base):
             "resource_id",
             unique=True,
             sqlite_where=text("status IN ('APPROVED', 'ACTIVE')"),
+            postgresql_where=text("status IN ('APPROVED', 'ACTIVE')"),
         ),
     )
 
