@@ -12,8 +12,19 @@ def get_database_url() -> str:
     return os.getenv("DATABASE_URL", "sqlite:///./disaster_relief.db")
 
 
+def _normalize_database_url(url: str) -> str:
+    scheme, separator, remainder = url.partition("://")
+    if separator and (
+        scheme == "postgres"
+        or scheme == "postgresql"
+        or scheme.startswith("postgresql+")
+    ):
+        return f"postgresql+psycopg://{remainder}"
+    return url
+
+
 def create_database_engine(database_url: str | None = None) -> Engine:
-    url = database_url or get_database_url()
+    url = _normalize_database_url(database_url or get_database_url())
     connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
     if url in {"sqlite://", "sqlite:///:memory:"}:
         engine = create_engine(
@@ -22,7 +33,12 @@ def create_database_engine(database_url: str | None = None) -> Engine:
             poolclass=StaticPool,
         )
     else:
-        engine = create_engine(url, connect_args=connect_args)
+        engine_options = (
+            {"pool_pre_ping": True}
+            if url.startswith("postgresql+psycopg://")
+            else {}
+        )
+        engine = create_engine(url, connect_args=connect_args, **engine_options)
 
     if url.startswith("sqlite"):
         @event.listens_for(engine, "connect")
