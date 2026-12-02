@@ -1,4 +1,5 @@
 import pytest
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
 
 from app.data_classification import DataClassification
@@ -47,6 +48,52 @@ def test_health(client):
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_cors_uses_configured_frontend_origins(monkeypatch):
+    monkeypatch.setattr("app.main.load_dotenv", lambda **_kwargs: None)
+    monkeypatch.setenv(
+        "FRONTEND_ORIGINS",
+        " https://frontend.example.com, , http://localhost:3000, *, ",
+    )
+
+    application = create_app("sqlite://", enable_ingestion=False)
+    cors_options = next(
+        middleware.kwargs
+        for middleware in application.user_middleware
+        if middleware.cls is CORSMiddleware
+    )
+
+    assert cors_options["allow_origins"] == [
+        "https://frontend.example.com",
+        "http://localhost:3000",
+    ]
+    assert cors_options["allow_credentials"] is True
+    assert cors_options["allow_methods"] == ["*"]
+    assert cors_options["allow_headers"] == ["*"]
+    application.state.engine.dispose()
+
+
+def test_cors_defaults_to_localhost_origins_when_not_configured(monkeypatch):
+    monkeypatch.setattr("app.main.load_dotenv", lambda **_kwargs: None)
+    monkeypatch.delenv("FRONTEND_ORIGINS", raising=False)
+
+    application = create_app("sqlite://", enable_ingestion=False)
+    cors_options = next(
+        middleware.kwargs
+        for middleware in application.user_middleware
+        if middleware.cls is CORSMiddleware
+    )
+
+    assert cors_options["allow_origins"] == [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
+    ]
+    application.state.engine.dispose()
 
 
 def test_create_and_retrieve_incidents(client):

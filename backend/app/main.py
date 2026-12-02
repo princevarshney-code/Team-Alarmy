@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import os
 from pathlib import Path
 from typing import AsyncIterator
 
@@ -24,12 +25,30 @@ from app.ingestion.config import IngestionSettings
 from app.ingestion.service import IngestionService
 
 PROJECT_ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+DEFAULT_FRONTEND_ORIGINS = [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
+]
 
 
 def create_app(
     database_url: str | None = None, *, enable_ingestion: bool | None = None
 ) -> FastAPI:
     load_dotenv(dotenv_path=PROJECT_ENV_FILE)
+    configured_origins = os.getenv("FRONTEND_ORIGINS")
+    allowed_origins = (
+        DEFAULT_FRONTEND_ORIGINS
+        if configured_origins is None
+        else [
+            origin
+            for value in configured_origins.split(",")
+            if (origin := value.strip()) and "*" not in origin
+        ]
+    )
     engine = create_database_engine(database_url)
     session_factory = create_session_factory(engine)
     ingestion_settings = IngestionSettings.from_environment()
@@ -79,14 +98,7 @@ def create_app(
     application.state.ingestion_service = ingestion_service
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:5174",
-    "http://127.0.0.1:5174",
-],
+        allow_origins=allowed_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
