@@ -312,6 +312,27 @@ Copy-Item .env.example .env.local
 
 The frontend default remains `http://127.0.0.1:8000`.
 
+## Vercel deployment
+
+Deploy the frontend and backend as separate Vercel projects. The backend
+project's root directory must be `backend`, which contains `index.py` exporting
+the FastAPI application and `requirements.txt`.
+
+Configure these production environment variables:
+
+| Project | Variable | Value |
+|---|---|---|
+| Frontend | `VITE_API_BASE_URL` | `https://disaster-relief-backend.vercel.app` |
+| Backend | `FRONTEND_ORIGINS` | `https://disaster-relief-frontend-pearl.vercel.app` |
+| Backend | `DATABASE_URL` | Neon PostgreSQL connection string, including `sslmode=require` |
+| Backend | `JWT_SECRET_KEY` | Private random value of at least 32 characters |
+
+`VITE_API_BASE_URL` is embedded during the frontend build, so redeploy the
+frontend after changing it. `FRONTEND_ORIGINS` is a comma-separated exact-origin
+allowlist; do not include a trailing slash. Redeploy the backend after changing
+it or the backend CORS configuration. `JWT_ACCESS_TOKEN_MINUTES` is optional
+and defaults to 30.
+
 ## Tests and build
 
 Backend tests use isolated in-memory databases and test JWT settings. Run from

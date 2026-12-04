@@ -86,6 +86,7 @@ def test_cors_defaults_to_localhost_origins_when_not_configured(monkeypatch):
     )
 
     assert cors_options["allow_origins"] == [
+        "https://disaster-relief-frontend-pearl.vercel.app",
         "http://localhost:3000",
         "http://127.0.0.1:3000",
         "http://localhost:5173",
@@ -94,6 +95,27 @@ def test_cors_defaults_to_localhost_origins_when_not_configured(monkeypatch):
         "http://127.0.0.1:5174",
     ]
     application.state.engine.dispose()
+
+
+def test_cors_allows_production_frontend_preflight(monkeypatch):
+    monkeypatch.setattr("app.main.load_dotenv", lambda **_kwargs: None)
+    monkeypatch.delenv("FRONTEND_ORIGINS", raising=False)
+
+    application = create_app("sqlite://", enable_ingestion=False)
+    with TestClient(application) as test_client:
+        response = test_client.options(
+            "/api/auth/login",
+            headers={
+                "Origin": "https://disaster-relief-frontend-pearl.vercel.app",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == (
+        "https://disaster-relief-frontend-pearl.vercel.app"
+    )
 
 
 def test_create_and_retrieve_incidents(client):

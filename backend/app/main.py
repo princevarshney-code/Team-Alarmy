@@ -26,6 +26,7 @@ from app.ingestion.service import IngestionService
 
 PROJECT_ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 DEFAULT_FRONTEND_ORIGINS = [
+    "https://disaster-relief-frontend-pearl.vercel.app",
     "http://localhost:3000",
     "http://127.0.0.1:3000",
     "http://localhost:5173",
